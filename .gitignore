@@ -1,0 +1,29 @@
+# Personal data — never commit
+/data-samples/
+/data-private/
+*.xlsx
+*.csv
+export.xml
+
+# Secrets
+.env
+.env.*
+!.env.example
+
+# Dependencies / build output
+node_modules/
+.next/
+out/
+dist/
+coverage/
+*.tsbuildinfo
+next-env.d.ts
+
+# OS / editor
+.DS_Store
+.idea/
+.vscode/
+
+# Local database volume
+/.pgdata/
+.tmp/

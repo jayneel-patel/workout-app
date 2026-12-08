@@ -1,0 +1,39 @@
+# Development checklist
+
+Legend: [x] done · [~] in progress · [ ] todo · [?] waiting on user
+
+## Phase 0 — Architecture
+- [x] Inspect repo (empty), environment (Node 25, pnpm, Docker installed but daemon was off, psql 14)
+- [x] Move dev root to `/Users/jayneelpatel/Downloads/workout-app`; git-ignore personal data + secrets
+- [x] Inspect real data (9 text files) → documented in `docs/ARCHITECTURE.md`
+- [x] Stack, three-layer data model, parsing conventions documented
+
+## Phase 1 — Historical ingestion
+- [x] Notes-text parser: dates, weekday, titles, locations, exercises, sets, drop sets, continuations, grips, partials, bodyweight/added weight, cardio, tags
+- [x] Line-accounting + no-fabrication invariants (tests over real data)
+- [x] Dry-run report CLI (`npm run import:analyze`) — no DB writes
+- [x] Chronology / duplicate-date / weekday checks with suggestions (never auto-applied)
+- [x] Data dictionary (`docs/DATA_DICTIONARY.md`) and import validation strategy (`docs/IMPORT_VALIDATION.md`) written; baseline counts measured
+- [?] User review/approval of the dictionary and validation strategy (incl. § 7 assumptions in the dictionary)
+- [x] Validation tooling built: census, `validate:import` (171 checks pass on real data), golden baseline, mutation tests, V8 sampling (`verify:sample`)
+- [x] Per-hand reps (`14 x 8L x 6R`) resolved with `side` field
+- [x] Review page with per-session match/mismatch/comment (`npm run verify:review`)
+- [x] Spot-check decisions resolved by interpretation (0 needsDecision; parser notes-0.2.0)
+- [ ] Formal sign-off record (needs the DB for `validation_signoffs`)
+- [x] `10 x N` (dips) = reps + grip letter
+- [x] Date/chronology/conflict/unparsed decisions resolved by interpretation (see ARCHITECTURE decisions log)
+- [ ] Exercise normaliser + alias groups (propose → user approves)
+- [ ] Equipment variants / gyms model
+- [x] Docker Postgres + migrations (`docker compose`, port 5433; `npm run db:migrate` / `db:smoke`)
+- [x] Raw layer persistence (`import_batches`, `raw_import_records`, `raw_import_lines`)
+- [x] Cross-file duplicate detection against DB (file hash + session fingerprint)
+- [x] Commit service (transactional) + rollback batch — multi-user ready via `user_id`
+- [x] Commit all personal datasheets for seed user (636 workouts / 17,083 set segments; overlaps excluded by fingerprint)
+- [ ] V6 DB read-back / round-trip validation
+- [ ] Next.js app shell + Import preview/review UI + Import history
+- [ ] Exercise database UI (aliases, custom exercises)
+- [x] README (setup + DB scripts; deployment later)
+- [x] Backburner ideas parked (`docs/ROADMAP_BACKBURNER.md`) — TDEE/macros/calendar, MFP/Health, kanban first-set autofill
+
+## Phase 2–7
+Not started (see master spec + `docs/ROADMAP_BACKBURNER.md`). Starts only after Phase 1 data is validated.
