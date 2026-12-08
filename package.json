@@ -29,9 +29,11 @@
     "db:reset": "docker compose down && rm -rf .pgdata && docker compose up -d db && sleep 4 && tsx scripts/db-migrate.ts && tsx scripts/db-smoke.ts",
     "exercises:resolve": "tsx scripts/exercises-resolve.ts",
     "exercises:judge": "tsx scripts/exercises-judge-resolve.ts",
-    "catalog:apply": "tsx scripts/catalog-apply.ts"
+    "catalog:apply": "tsx scripts/catalog-apply.ts",
+    "catalog:classify-muscles": "tsx scripts/catalog-classify-muscles.ts",
+    "catalog:regroup": "tsx scripts/catalog-regroup.ts",
+    "analytics:rebuild": "tsx scripts/analytics-rebuild.ts"
   },
-
   "devDependencies": {
     "@tailwindcss/postcss": "^4.3.5",
     "@types/node": "^26.6.11",
@@ -50,6 +52,7 @@
     "next": "^16.5.1",
     "pg": "^8.23.1",
     "react": "^19.3.1",
-    "react-dom": "^19.3.1"
+    "react-dom": "^19.3.1",
+    "recharts": "^3.11.3"
   }
 }

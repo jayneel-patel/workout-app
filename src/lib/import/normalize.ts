@@ -29,6 +29,7 @@ export function shouldExcludeFromStrength(input: {
   tags: string[];
   segmentKind: string;
   weightUnit: string;
+  weightKind?: string;
 }): boolean {
   const excludeTags = new Set([
     "spotter",
@@ -39,7 +40,14 @@ export function shouldExcludeFromStrength(input: {
     "pain_mention",
   ]);
   if (input.tags.some((t) => excludeTags.has(t))) return true;
-  if (input.segmentKind === "unresolved_extra" || input.segmentKind === "unresolved_chain") return true;
-  if (input.weightUnit === "unresolved") return true;
+  if (
+    input.segmentKind === "unresolved_extra" ||
+    input.segmentKind === "unresolved_chain" ||
+    input.segmentKind === "partial"
+  ) {
+    return true;
+  }
+  // Unresolved unit blocks load-based analytics, except pure bodyweight reps
+  if (input.weightUnit === "unresolved" && input.weightKind !== "bodyweight") return true;
   return false;
 }

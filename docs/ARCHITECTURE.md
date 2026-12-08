@@ -122,3 +122,11 @@ Later phases: templates, rotations, feedback, goals, milestones, daily_metrics, 
 - **2026-12-07 — Formal Phase 1 sign-off.** `validate:signoff -- --sign` persisted V6 (76/76) into `validation_runs`/`validation_checks`, linked 61 V8 sampled `raw_import_records`, wrote `validation_signoffs` (`accepted`) for all 9 committed batches → `validation_status = signed_off`.
 
 - **2026-12-07 — In-app import preview.** `/import/preview` uploads/pastes notes, shows parse + dry-run commit plan, then commits via `/api/import/commit`.
+
+- **2026-12-07 — Phase 2 analytics.** Backfilled `weight_unit` (lb / stack_index from variants) so `v_effective_segments` is usable; PRs/e1RM/milestones/plateaus computed like-for-like (exercise+variant); `progress_milestones` rebuildable via `analytics:rebuild`; charts on `/analytics` (Recharts).
+
+- **2026-12-07 — Analytics depth.** Date-range presets, weekly volume/frequency, top-by-volume list, all-variants labelled view. Workout URLs are `/workouts/YYYY-MM-DD`; exercise analytics use name slugs.
+
+- **2026-12-07 — 2025 analytics floor + muscle classification.** Charts/PRs/volume only use `performed_on >= 2025-01-01`. Pre-2025 remains imported for migration/cleaning practice. `title_muscle_groups` + `primary_muscle_group` derived from titles/names via `catalog:classify-muscles`.
+
+- **2026-12-07 — Base exercise + setup attributes.** Equipment/angle/attachment spellings collapse into one canonical movement (`Lat Pulldown`, `Bench Press`, …) via `catalog:regroup`. Distinctions stored on `exercise_variants` (`implement`, `angle`, `attachment`, …) so graphs filter “all Lat Pulldown” or “incline dumbbell only”.

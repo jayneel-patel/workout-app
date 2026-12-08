@@ -40,6 +40,7 @@ const expectedTables = [
   "validation_runs",
   "validation_checks",
   "validation_signoffs",
+  "progress_milestones",
 ];
 
 async function main() {
@@ -57,7 +58,7 @@ async function main() {
     process.exitCode = 1;
     return;
   }
-  console.log(`Tables OK (${expectedTables.length} Phase 1 tables present).`);
+  console.log(`Tables OK (${expectedTables.length} expected tables present).`);
 
   const { rows: migrations } = await client.query<{ filename: string }>(
     "SELECT filename FROM schema_migrations ORDER BY filename",

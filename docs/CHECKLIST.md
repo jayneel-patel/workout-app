@@ -37,5 +37,21 @@ Legend: [x] done · [~] in progress · [ ] todo · [?] waiting on user
 - [x] Backburner ideas parked (`docs/ROADMAP_BACKBURNER.md`) — TDEE/macros/calendar, MFP/Health, kanban first-set autofill
 
 
-## Phase 2–7
-Not started (see master spec + `docs/ROADMAP_BACKBURNER.md`). Starts only after Phase 1 data is validated.
+## Phase 2 — Strength analytics
+- [x] Resolve weight units + strength eligibility (`analytics:rebuild` backfill; `v_effective_segments` signed-off only)
+- [x] e1RM (Epley, labelled estimate), like-for-like PRs, round-weight + rep milestones
+- [x] Plateau detection (42d / 3+ sessions since last weight or e1RM PR)
+- [x] `progress_milestones` table + rebuild CLI
+- [x] Analytics UI + Recharts progress (`/analytics`, exercise detail)
+- [x] Date-range filters (`?range=90d|180d|365d` or `from`/`to`) on analytics + exercise pages
+- [x] Volume / frequency dashboards (weekly volume chart + top exercises by volume)
+- [x] All-variants labelled compare view (`?allVariants=1` — not like-for-like)
+- [x] Muscle-group classification from workout titles + exercise names (`catalog:classify-muscles`)
+- [x] Muscle filters on analytics; charts/PRs floored at **2025-01-01** (pre-2025 kept for migration practice only)
+- [x] Date-keyed workout URLs (`/workouts/YYYY-MM-DD`) + exercise slugs
+- [x] Base movement + setup attributes (`catalog:regroup`: implement/angle/attachment on variants; graph filters)
+- [x] Technique-distinct curls kept separate (Hammer / Preacher / Bayesian / …); equipment on variants
+- [x] Manual create-workout path with variant picker / new-setup upsert (`/workouts/new`, `POST /api/workouts`)
+
+## Phase 3–7
+Not started (see master spec + `docs/ROADMAP_BACKBURNER.md`).

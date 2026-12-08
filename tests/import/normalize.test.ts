@@ -23,7 +23,7 @@ describe("weightBasisForKind", () => {
 });
 
 describe("shouldExcludeFromStrength", () => {
-  it("excludes tagged, unresolved, or unresolved-unit rows", () => {
+  it("excludes tagged, unresolved segments, or unresolved-unit load rows", () => {
     expect(
       shouldExcludeFromStrength({ tags: ["spotter"], segmentKind: "main", weightUnit: "lb" }),
     ).toBe(true);
@@ -31,8 +31,19 @@ describe("shouldExcludeFromStrength", () => {
       shouldExcludeFromStrength({ tags: [], segmentKind: "unresolved_extra", weightUnit: "lb" }),
     ).toBe(true);
     expect(
+      shouldExcludeFromStrength({ tags: [], segmentKind: "partial", weightUnit: "lb" }),
+    ).toBe(true);
+    expect(
       shouldExcludeFromStrength({ tags: [], segmentKind: "main", weightUnit: "unresolved" }),
     ).toBe(true);
+    expect(
+      shouldExcludeFromStrength({
+        tags: [],
+        segmentKind: "main",
+        weightUnit: "unresolved",
+        weightKind: "bodyweight",
+      }),
+    ).toBe(false);
     expect(
       shouldExcludeFromStrength({ tags: [], segmentKind: "main", weightUnit: "lb" }),
     ).toBe(false);

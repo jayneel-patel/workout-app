@@ -35,6 +35,9 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
                 <Link href="/" className="transition hover:text-[var(--accent)]">
                   Home
                 </Link>
+                <Link href="/analytics" className="transition hover:text-[var(--accent)]">
+                  Analytics
+                </Link>
                 <Link href="/workouts" className="transition hover:text-[var(--accent)]">
                   Workouts
                 </Link>

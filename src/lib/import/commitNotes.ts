@@ -22,6 +22,8 @@ import { withTransaction } from "../db/client";
 import { classifyPhysicalLines, type ClassifiedLine } from "./classifyLines";
 import { resolveOrCreateExercise } from "./exercises";
 import { normalizeAlias, shouldExcludeFromStrength, weightBasisForKind } from "./normalize";
+import { resolveWeightUnit } from "./weightUnits";
+import { muscleGroupFromExerciseName, muscleGroupsFromTitle } from "../catalog/muscleGroups";
 
 export interface CommitNotesInput {
   userId: string;
@@ -312,15 +314,16 @@ async function commitWithClient(client: pg.PoolClient, input: CommitNotesInput):
 
     const weekdayNoted = s.weekdayRaw ? weekdayIndex(s.weekdayRaw) : null;
 
+    const titleMuscles = muscleGroupsFromTitle(s.titleRaw);
     const workoutIns = await client.query<{ id: string }>(
       `INSERT INTO workouts (
          user_id, performed_on, session_ordinal, date_certainty, original_date_text,
-         weekday_noted, title_raw, location_raw, status, source,
+         weekday_noted, title_raw, title_muscle_groups, location_raw, status, source,
          import_batch_id, raw_import_record_id, content_fingerprint, review_state
        ) VALUES (
          $1::uuid, $2::date, $3, $4, $5,
-         $6, $7, $8, 'historical_unclassified', 'import',
-         $9::uuid, $10::uuid, $11, 'auto_accepted'
+         $6, $7, $8::muscle_group[], $9, 'historical_unclassified', 'import',
+         $10::uuid, $11::uuid, $12, 'auto_accepted'
        )
        RETURNING id::text`,
       [
@@ -331,6 +334,7 @@ async function commitWithClient(client: pg.PoolClient, input: CommitNotesInput):
         s.dateLine,
         weekdayNoted,
         s.titleRaw,
+        titleMuscles.length ? titleMuscles : null,
         s.locationHints,
         batchId,
         recordId,
@@ -773,12 +777,17 @@ async function insertSetSegments(
       dropSegment = dropCounter;
     }
 
-    const weightUnit = "unresolved";
+    const weightUnit = resolveWeightUnit({
+      weightKind: seg.weightKind,
+      weightLogged: seg.weight,
+      preferredUnit: "lb",
+    });
     const weightBasis = weightBasisForKind(seg.weightKind);
     const excluded = shouldExcludeFromStrength({
       tags: set.tags,
       segmentKind: seg.kind,
       weightUnit,
+      weightKind: seg.weightKind,
     });
     const reviewState = set.issues.some((x) => x.severity === "warning" || x.severity === "error")
       ? "reviewed"

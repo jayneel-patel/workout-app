@@ -111,6 +111,7 @@ export async function tryDb<T>(fn: () => Promise<T>): Promise<{ ok: true; data: 
 export interface WorkoutListItem {
   id: string;
   performedOn: string;
+  sessionOrdinal: number;
   titleRaw: string | null;
   gymName: string | null;
   exerciseCount: number;
@@ -136,6 +137,7 @@ export interface VariantRow {
 export interface WorkoutDetail {
   id: string;
   performedOn: string;
+  sessionOrdinal: number;
   titleRaw: string | null;
   originalDateText: string;
   locationRaw: string[] | null;
@@ -168,6 +170,7 @@ export async function listRecentWorkouts(
   const { rows } = await pool.query<{
     id: string;
     performed_on: string;
+    session_ordinal: number;
     title_raw: string | null;
     gym_name: string | null;
     exercise_count: string;
@@ -175,6 +178,7 @@ export async function listRecentWorkouts(
   }>(
     `SELECT w.id::text,
             w.performed_on::text,
+            w.session_ordinal,
             w.title_raw,
             g.name AS gym_name,
             count(DISTINCT we.id)::text AS exercise_count,
@@ -184,7 +188,7 @@ export async function listRecentWorkouts(
      LEFT JOIN workout_exercises we ON we.workout_id = w.id
      LEFT JOIN workout_sets ws ON ws.workout_exercise_id = we.id
      WHERE w.user_id = $1::uuid
-     GROUP BY w.id, w.performed_on, w.title_raw, g.name
+     GROUP BY w.id, w.performed_on, w.session_ordinal, w.title_raw, g.name
      ORDER BY w.performed_on DESC, w.session_ordinal DESC
      LIMIT $2`,
     [userId, limit],
@@ -192,6 +196,7 @@ export async function listRecentWorkouts(
   return rows.map((r) => ({
     id: r.id,
     performedOn: r.performed_on,
+    sessionOrdinal: r.session_ordinal,
     titleRaw: r.title_raw,
     gymName: r.gym_name,
     exerciseCount: Number(r.exercise_count),
@@ -264,6 +269,48 @@ export async function listTopVariants(
   }));
 }
 
+export async function resolveWorkoutId(
+  userId: string,
+  performedOn: string,
+  sessionOrdinal = 1,
+): Promise<string | null> {
+  const pool = getPool();
+  const { rows } = await pool.query<{ id: string }>(
+    `SELECT id::text FROM workouts
+     WHERE user_id = $1::uuid AND performed_on = $2::date AND session_ordinal = $3
+     LIMIT 1`,
+    [userId, performedOn, sessionOrdinal],
+  );
+  return rows[0]?.id ?? null;
+}
+
+/** Resolve exercise by UUID or URL slug (e.g. bench-press). */
+export async function resolveExerciseId(
+  userId: string,
+  idOrSlug: string,
+): Promise<{ id: string; canonicalName: string } | null> {
+  const pool = getPool();
+  if (/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(idOrSlug)) {
+    const { rows } = await pool.query<{ id: string; canonical_name: string }>(
+      `SELECT id::text, canonical_name FROM exercises
+       WHERE user_id = $1::uuid AND id = $2::uuid AND archived_at IS NULL`,
+      [userId, idOrSlug],
+    );
+    return rows[0] ? { id: rows[0].id, canonicalName: rows[0].canonical_name } : null;
+  }
+
+  const slug = idOrSlug.toLowerCase();
+  const { rows } = await pool.query<{ id: string; canonical_name: string }>(
+    `SELECT id::text, canonical_name FROM exercises
+     WHERE user_id = $1::uuid AND archived_at IS NULL
+       AND trim(both '-' from regexp_replace(lower(canonical_name), '[^a-z0-9]+', '-', 'g')) = $2
+     ORDER BY canonical_name
+     LIMIT 1`,
+    [userId, slug],
+  );
+  return rows[0] ? { id: rows[0].id, canonicalName: rows[0].canonical_name } : null;
+}
+
 export async function getWorkoutDetail(
   workoutId: string,
   userId = LOCAL_SEED_USER_ID,
@@ -272,12 +319,13 @@ export async function getWorkoutDetail(
   const { rows: head } = await pool.query<{
     id: string;
     performed_on: string;
+    session_ordinal: number;
     title_raw: string | null;
     original_date_text: string;
     location_raw: string[] | null;
     gym_name: string | null;
   }>(
-    `SELECT w.id::text, w.performed_on::text, w.title_raw, w.original_date_text, w.location_raw,
+    `SELECT w.id::text, w.performed_on::text, w.session_ordinal, w.title_raw, w.original_date_text, w.location_raw,
             g.name AS gym_name
      FROM workouts w
      LEFT JOIN gyms g ON g.id = w.gym_id
@@ -306,6 +354,7 @@ export async function getWorkoutDetail(
   const detail: WorkoutDetail = {
     id: head[0].id,
     performedOn: head[0].performed_on,
+    sessionOrdinal: head[0].session_ordinal,
     titleRaw: head[0].title_raw,
     originalDateText: head[0].original_date_text,
     locationRaw: head[0].location_raw,

@@ -1,13 +1,27 @@
 import type pg from "pg";
+import {
+  composeVariantLabel,
+  comparabilityGroupFor,
+  decomposeExerciseName,
+  type DecomposedExercise,
+  type SetupAttributes,
+} from "../exercises/decompose";
 
-export interface VariantSpec {
+export interface VariantSpec extends Partial<SetupAttributes> {
   name: string;
   weightUnit?: "lb" | "kg" | "stack_index" | "plate_count" | "unresolved";
-  weightBasis?: "total" | "per_hand" | "per_side" | "added_to_bodyweight" | "bodyweight_only" | "assisted_offset" | "unresolved";
+  weightBasis?:
+    | "total"
+    | "per_hand"
+    | "per_side"
+    | "added_to_bodyweight"
+    | "bodyweight_only"
+    | "assisted_offset"
+    | "unresolved";
   comparabilityGroup?: string;
 }
 
-/** Normalize qualifier / embedded-name tags into stable variant names. */
+/** Normalize qualifier / embedded-name tags into stable attachment labels. */
 export function normalizeVariantLabel(raw: string): string | null {
   const t = raw.trim().replace(/\s+/g, " ");
   if (!t) return null;
@@ -28,44 +42,96 @@ export function normalizeVariantLabel(raw: string): string | null {
   if (/short bar/i.test(t)) return "Short Bar";
   if (/long\s*bar/i.test(t)) return "Long Bar";
   if (/^wider$/i.test(t)) return "Wider";
-  if (/^short$/i.test(t)) return "Short";
-  // Cable pin / width setups — keep verbatim but collapsed
+  // Bare size words — MAG only when not already a bar label
+  if (/^long\s*bar$/i.test(t)) return "Long Bar";
+  if (/^short$/i.test(t)) return "MAG Short";
+  if (/^long$/i.test(t) || /^large$/i.test(t)) return "MAG Long";
+  if (/^medium$/i.test(t) || /^med$/i.test(t)) return "MAG Medium";
+  if (/^wide$/i.test(t)) return "MAG Wide";
   if (/\d+\s*[wh]\b/i.test(t)) return t.replace(/\s+/g, " ");
   if (/^other$/i.test(t)) return "Other";
-  // Skip junk / non-equipment tags
   if (/cardio|finish|tot\b/i.test(t)) return null;
   return t;
 }
 
-export function variantSpecForLabel(label: string): VariantSpec | null {
-  const name = normalizeVariantLabel(label);
-  if (!name) return null;
-  const stack = /\d+\s*[wh]\b/i.test(name) || /stop\s+\d/i.test(name);
-  if (stack) {
-    return { name, weightUnit: "stack_index", comparabilityGroup: "cable_stack_setup" };
-  }
-  if (/^MAG/i.test(name)) {
-    return { name, weightUnit: "lb", comparabilityGroup: `mag:${name}` };
-  }
-  if (/^#\d/.test(name)) {
-    return { name, comparabilityGroup: `station:${name}` };
-  }
-  return { name };
+export function variantSpecFromDecomposed(d: DecomposedExercise): VariantSpec {
+  const stack = d.attachment != null && /\d+\s*[wh]\b/i.test(d.attachment);
+  return {
+    name: d.variantLabel,
+    implement: d.implement,
+    angle: d.angle,
+    attachment: d.attachment,
+    stance: d.stance,
+    grip: d.grip,
+    unilateral: d.unilateral,
+    station: d.station,
+    weightUnit: stack ? "stack_index" : d.implement === "cable" && d.attachment?.startsWith("MAG") ? "lb" : "lb",
+    comparabilityGroup: d.comparabilityGroup,
+  };
 }
 
-/** Pull MAG / # / Plate cues embedded in the exercise canonical name. */
-export function embeddedVariantFromExerciseName(canonicalName: string): VariantSpec | null {
-  const mMag = canonicalName.match(/\bMAG\s+(Wide|Short|Medium|Long|Large|XS)\b/i);
-  if (mMag) return variantSpecForLabel(`MAG ${mMag[1]}`);
-  const mHash = canonicalName.match(/\(#?(\d+)\)/);
-  if (mHash) return variantSpecForLabel(`#${mHash[1]}`);
-  if (/\bPlate\s+Machine\b/i.test(canonicalName) || /\bPlate-?loaded\b/i.test(canonicalName)) {
-    return { name: "Plate-loaded", weightUnit: "lb", comparabilityGroup: "plate_machine" };
+const CABLE_ATTACHMENTS = /^(MAG|V Handle|V Bar|Straight Bar|Short Bar|Long Bar|Thick Bar|Rope)/i;
+
+/** Infer implement when still unknown from attachment / movement family. */
+export function refineImplement(d: DecomposedExercise): DecomposedExercise {
+  let implement = d.implement;
+  if (implement === "unknown") {
+    if (d.attachment && CABLE_ATTACHMENTS.test(d.attachment)) implement = "cable";
+    else if (
+      d.baseName === "Lat Pulldown" ||
+      d.baseName === "Tricep Pushdown" ||
+      d.baseName === "Row" ||
+      d.baseName === "Pullover" ||
+      d.baseName === "Ab Crunch"
+    ) {
+      implement = "cable";
+    }
   }
-  if (/\bSmith\b/i.test(canonicalName)) {
-    return { name: "Smith", weightUnit: "lb", comparabilityGroup: "smith" };
+  if (implement === d.implement) return d;
+  const attrs: SetupAttributes = { ...d, implement };
+  return {
+    ...d,
+    implement,
+    variantLabel: composeVariantLabel(attrs, d.baseName),
+    comparabilityGroup: comparabilityGroupFor(attrs, d.baseName),
+  };
+}
+
+/** Merge qualifier attachments into a decomposed setup. */
+export function enrichWithQualifiers(d: DecomposedExercise, qualifiers: string[]): DecomposedExercise {
+  let attachment = d.attachment;
+  let station = d.station;
+  for (const q of qualifiers) {
+    const label = normalizeVariantLabel(q);
+    if (!label) continue;
+    if (/^#\d/i.test(label) || label === "New") {
+      station = station ?? label;
+      continue;
+    }
+    // EZ/barbell already implies the bar — don't stack "Long Bar" as an attachment
+    if (
+      /^(Long Bar|Short Bar|Thick Bar)$/i.test(label) &&
+      (d.implement === "ez_bar" || d.implement === "barbell")
+    ) {
+      continue;
+    }
+    if (label === "Default") continue;
+    // Prefer MAG Short over a weaker bare label already present
+    if (attachment && /^MAG /i.test(label) && attachment === label.replace(/^MAG\s+/i, "")) {
+      attachment = label;
+      continue;
+    }
+    if (!attachment) attachment = label;
+    else if (!attachment.includes(label)) attachment = `${attachment} · ${label}`;
   }
-  return null;
+  const attrs: SetupAttributes = { ...d, attachment, station };
+  return refineImplement({
+    ...d,
+    attachment,
+    station,
+    variantLabel: composeVariantLabel(attrs, d.baseName),
+    comparabilityGroup: comparabilityGroupFor(attrs, d.baseName),
+  });
 }
 
 export async function ensureVariant(
@@ -76,13 +142,22 @@ export async function ensureVariant(
 ): Promise<string> {
   const { rows } = await client.query<{ id: string }>(
     `INSERT INTO exercise_variants (
-       user_id, exercise_id, name, weight_unit, weight_basis, comparability_group
+       user_id, exercise_id, name, weight_unit, weight_basis, comparability_group,
+       implement, angle, attachment, stance, grip, unilateral, station
      ) VALUES (
-       $1::uuid, $2::uuid, $3, $4::weight_unit, $5::weight_basis, $6
+       $1::uuid, $2::uuid, $3, $4::weight_unit, $5::weight_basis, $6,
+       $7, $8, $9, $10, $11, $12, $13
      )
      ON CONFLICT (exercise_id, name) DO UPDATE
        SET weight_unit = COALESCE(EXCLUDED.weight_unit, exercise_variants.weight_unit),
            comparability_group = COALESCE(EXCLUDED.comparability_group, exercise_variants.comparability_group),
+           implement = COALESCE(EXCLUDED.implement, exercise_variants.implement),
+           angle = COALESCE(EXCLUDED.angle, exercise_variants.angle),
+           attachment = COALESCE(EXCLUDED.attachment, exercise_variants.attachment),
+           stance = COALESCE(EXCLUDED.stance, exercise_variants.stance),
+           grip = COALESCE(EXCLUDED.grip, exercise_variants.grip),
+           unilateral = EXCLUDED.unilateral OR exercise_variants.unilateral,
+           station = COALESCE(EXCLUDED.station, exercise_variants.station),
            updated_at = now()
      RETURNING id::text`,
     [
@@ -92,11 +167,22 @@ export async function ensureVariant(
       spec.weightUnit ?? null,
       spec.weightBasis ?? null,
       spec.comparabilityGroup ?? null,
+      spec.implement ?? null,
+      spec.angle ?? null,
+      spec.attachment ?? null,
+      spec.stance ?? null,
+      spec.grip ?? null,
+      spec.unilateral ?? false,
+      spec.station ?? null,
     ],
   );
   return rows[0]!.id;
 }
 
+/**
+ * Link every workout_exercise to a structured variant derived from
+ * original_label + qualifiers (and parent exercise name as fallback).
+ */
 export async function applyVariantsFromImports(
   client: pg.PoolClient,
   userId: string,
@@ -107,15 +193,6 @@ export async function applyVariantsFromImports(
     [userId],
   );
   const exerciseNameById = new Map(exercises.map((e) => [e.id, e.canonical_name]));
-
-  const variantIds = new Map<string, string>(); // `${exerciseId}::${variantName}` → id
-
-  for (const ex of exercises) {
-    const embedded = embeddedVariantFromExerciseName(ex.canonical_name);
-    if (!embedded) continue;
-    const id = await ensureVariant(client, userId, ex.id, embedded);
-    variantIds.set(`${ex.id}::${embedded.name}`, id);
-  }
 
   const { rows: blocks } = await client.query<{
     id: string;
@@ -130,33 +207,43 @@ export async function applyVariantsFromImports(
     [userId],
   );
 
+  const variantIds = new Map<string, string>();
   let workoutExercisesLinked = 0;
-  for (const block of blocks) {
-    const labels: string[] = [...(block.qualifiers ?? [])];
-    const paren = block.original_label.match(/\(([^)]+)\)/g) ?? [];
-    for (const p of paren) labels.push(p.replace(/^\(|\)$/g, ""));
 
-    let chosen: VariantSpec | null = null;
-    for (const lab of labels) {
-      const spec = variantSpecForLabel(lab);
-      if (spec) {
-        chosen = spec;
-        break;
+  for (const block of blocks) {
+    const parent = exerciseNameById.get(block.exercise_id) ?? null;
+    const sourceName = block.original_label || parent || "";
+    let decomposed = decomposeExerciseName(sourceName);
+    // Prefer richer attributes from the original label; keep the regrouped parent as base
+    if (parent && decomposeExerciseName(parent).baseName === parent) {
+      const fromLabel = decomposeExerciseName(block.original_label || parent);
+      decomposed =
+        fromLabel.variantLabel !== "Default"
+          ? { ...fromLabel, baseName: parent }
+          : { ...decomposeExerciseName(parent), baseName: parent };
+      // Re-run family defaults now that baseName is the parent movement
+      if (parent === "Bench Press" && decomposed.implement === "unknown") {
+        decomposed = {
+          ...decomposed,
+          implement: "barbell",
+          angle: decomposed.angle ?? "flat",
+        };
+        const attrs: SetupAttributes = { ...decomposed };
+        decomposed = {
+          ...decomposed,
+          variantLabel: composeVariantLabel(attrs, parent),
+          comparabilityGroup: comparabilityGroupFor(attrs, parent),
+        };
       }
     }
-    if (!chosen) {
-      const exName = exerciseNameById.get(block.exercise_id);
-      if (exName) chosen = embeddedVariantFromExerciseName(exName);
-    }
-    if (!chosen) continue;
-
-    const key = `${block.exercise_id}::${chosen.name}`;
+    decomposed = refineImplement(enrichWithQualifiers(decomposed, block.qualifiers ?? []));
+    const spec = variantSpecFromDecomposed(decomposed);
+    const key = `${block.exercise_id}::${spec.name}`;
     let vid = variantIds.get(key);
     if (!vid) {
-      vid = await ensureVariant(client, userId, block.exercise_id, chosen);
+      vid = await ensureVariant(client, userId, block.exercise_id, spec);
       variantIds.set(key, vid);
     }
-
     await client.query(
       `UPDATE workout_exercises SET variant_id = $1::uuid, updated_at = now() WHERE id = $2::uuid`,
       [vid, block.id],

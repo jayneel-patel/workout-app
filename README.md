@@ -34,6 +34,9 @@ npm run dev          # http://localhost:3000
 | `npm run exercises:merge` | Apply an approved merge (`--keep` / `--merge`) |
 | `npm run exercises:resolve` | Auto-apply safe merges (same word-bag + clear typos; most-used name wins) |
 | `npm run catalog:apply` | Upsert gyms from `location_raw` + variants from MAG/qualifiers; link rows |
+| `npm run catalog:classify-muscles` | Set workout title muscles + exercise primary groups from titles/names |
+| `npm run catalog:regroup` | Collapse to base movements; put implement/angle/attachment on variants |
+| `npm run analytics:rebuild` | Backfill weight units + rebuild `progress_milestones` (PRs / e1RM / round weights) |
 | `npm run db:commit-notes` | Commit notes files for a user (`--user-id`, `--dry-run`) |
 | `npm run db:rollback-batch` | Roll back one import batch |
 | `npm run db:reset` | Wipe local DB volume, migrate, smoke |

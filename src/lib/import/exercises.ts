@@ -1,4 +1,5 @@
 import type pg from "pg";
+import { muscleGroupFromExerciseName } from "../catalog/muscleGroups";
 import { normalizeAlias } from "./normalize";
 
 export interface ResolvedExercise {
@@ -55,14 +56,15 @@ export async function resolveOrCreateExercise(
     exerciseId = exerciseHit.rows[0].id;
     resolution = "alias_exact";
   } else {
+    const muscle = muscleGroupFromExerciseName(label.trim() || "Unnamed exercise");
     const ins = await client.query<{ id: string }>(
       `INSERT INTO exercises (
          user_id, canonical_name, primary_muscle_group, equipment_type, category, source
        ) VALUES (
-         $1::uuid, $2, 'unclassified', 'unknown', 'other', 'import'
+         $1::uuid, $2, $3::muscle_group, 'unknown', 'other', 'import'
        )
        RETURNING id::text`,
-      [userId, label.trim() || "Unnamed exercise"],
+      [userId, label.trim() || "Unnamed exercise", muscle],
     );
     exerciseId = ins.rows[0]!.id;
     created = true;

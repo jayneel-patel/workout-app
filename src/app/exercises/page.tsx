@@ -24,8 +24,9 @@ export default async function ExercisesPage() {
           Exercises
         </h1>
         <p className="max-w-2xl text-sm leading-relaxed text-[var(--ink-muted)]">
-          Imported spellings stay separate until you approve a merge. Variants (MAG, stations, cable setups) stay on
-          blocks for like-for-like progress. Review high/medium proposals below — nothing auto-merges.
+          Technique-distinct movements stay separate (Hammer Curl ≠ Curl ≠ Preacher Curl). Equipment, angle, and
+          attachments are variants for filtering — run{" "}
+          <span className="font-mono text-[11px]">npm run catalog:regroup</span> after imports.
         </p>
       </div>
 
@@ -76,7 +77,10 @@ export default async function ExercisesPage() {
                   <div className="min-w-0">
                     <p className="text-[var(--ink)]">{e.canonicalName}</p>
                     {e.variants.length > 0 ? (
-                      <p className="mt-0.5 text-xs text-[var(--accent-deep)]">{e.variants.join(" · ")}</p>
+                      <p className="mt-0.5 text-xs text-[var(--accent-deep)]">
+                        {e.variants.slice(0, 4).join(" · ")}
+                        {e.variants.length > 4 ? ` · +${e.variants.length - 4} setups` : ""}
+                      </p>
                     ) : null}
                     {e.aliases.length > 1 ? (
                       <p className="mt-0.5 text-xs text-[var(--ink-muted)]">

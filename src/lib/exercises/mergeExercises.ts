@@ -66,9 +66,36 @@ export async function mergeExercises(
       }
     }
 
-    // Point variants at keep (if any)
+    // Point variants at keep; fold name collisions into the survivor variant
+    const { rows: loserVars } = await client.query<{ id: string; name: string }>(
+      `SELECT id::text, name FROM exercise_variants WHERE exercise_id = $1::uuid`,
+      [loser],
+    );
+    for (const v of loserVars) {
+      const { rows: hit } = await client.query<{ id: string }>(
+        `SELECT id::text FROM exercise_variants WHERE exercise_id = $1::uuid AND name = $2`,
+        [keepId, v.name],
+      );
+      if (hit[0]) {
+        await client.query(`UPDATE workout_exercises SET variant_id = $1::uuid WHERE variant_id = $2::uuid`, [
+          hit[0].id,
+          v.id,
+        ]);
+        await client.query(
+          `UPDATE progress_milestones SET variant_id = $1::uuid WHERE variant_id = $2::uuid`,
+          [hit[0].id, v.id],
+        );
+        await client.query(`DELETE FROM exercise_variants WHERE id = $1::uuid`, [v.id]);
+      } else {
+        await client.query(
+          `UPDATE exercise_variants SET exercise_id = $1::uuid, updated_at = now() WHERE id = $2::uuid`,
+          [keepId, v.id],
+        );
+      }
+    }
+
     await client.query(
-      `UPDATE exercise_variants SET exercise_id = $1::uuid, updated_at = now() WHERE exercise_id = $2::uuid`,
+      `UPDATE progress_milestones SET exercise_id = $1::uuid, updated_at = now() WHERE exercise_id = $2::uuid`,
       [keepId, loser],
     );
 

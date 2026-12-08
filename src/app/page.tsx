@@ -20,8 +20,14 @@ export default async function HomePage() {
         </p>
         <div className="flex flex-wrap gap-3 pt-2">
           <Link
-            href="/workouts"
+            href="/analytics"
             className="inline-flex items-center rounded-md bg-[var(--accent)] px-4 py-2.5 text-sm font-medium text-white shadow-[var(--shadow)] transition hover:bg-[var(--accent-deep)]"
+          >
+            Analytics
+          </Link>
+          <Link
+            href="/workouts"
+            className="inline-flex items-center rounded-md border border-[var(--line)] bg-[var(--bg-elevated)] px-4 py-2.5 text-sm font-medium text-[var(--ink)] transition hover:border-[var(--accent)]"
           >
             Browse workouts
           </Link>

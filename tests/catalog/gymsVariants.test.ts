@@ -1,10 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { normalizeLocationKey, resolveGymName } from "../../src/lib/catalog/gyms";
-import {
-  embeddedVariantFromExerciseName,
-  normalizeVariantLabel,
-  variantSpecForLabel,
-} from "../../src/lib/catalog/variants";
+import { normalizeVariantLabel, variantSpecFromDecomposed } from "../../src/lib/catalog/variants";
+import { decomposeExerciseName } from "../../src/lib/exercises/decompose";
 
 describe("gyms", () => {
   it("maps known location spellings", () => {
@@ -28,17 +25,15 @@ describe("variants", () => {
     expect(normalizeVariantLabel("V Handle Thing")).toBe("V Handle");
     expect(normalizeVariantLabel("8W x 4H")).toBe("8W x 4H");
     expect(normalizeVariantLabel("cardio — unnamed")).toBeNull();
+    expect(normalizeVariantLabel("Short")).toBe("MAG Short");
+    expect(normalizeVariantLabel("Long")).toBe("MAG Long");
+    expect(normalizeVariantLabel("Wide")).toBe("MAG Wide");
   });
 
-  it("builds specs with stack unit for cable setups", () => {
-    expect(variantSpecForLabel("Stop 4H & 7W")?.weightUnit).toBe("stack_index");
-    expect(variantSpecForLabel("MAG Short")?.comparabilityGroup).toBe("mag:MAG Short");
-  });
-
-  it("reads embedded cues from exercise names", () => {
-    expect(embeddedVariantFromExerciseName("Lat Pulldown MAG Wide")?.name).toBe("MAG Wide");
-    expect(embeddedVariantFromExerciseName("Chest Fly (#1)")?.name).toBe("#1");
-    expect(embeddedVariantFromExerciseName("Plate Machine Row")?.name).toBe("Plate-loaded");
-    expect(embeddedVariantFromExerciseName("Smith Squat")?.name).toBe("Smith");
+  it("builds specs from decomposed names", () => {
+    const d = decomposeExerciseName("MAG Short Lat Pulldown");
+    const spec = variantSpecFromDecomposed(d);
+    expect(spec.attachment).toBe("MAG Short");
+    expect(spec.comparabilityGroup).toContain("cable");
   });
 });

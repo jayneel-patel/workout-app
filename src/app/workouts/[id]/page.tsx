@@ -1,26 +1,47 @@
 import Link from "next/link";
-import { notFound } from "next/navigation";
-import { getWorkoutDetail, tryDb } from "@/lib/db/queries";
+import { notFound, redirect } from "next/navigation";
+import { getWorkoutDetail, resolveWorkoutId, tryDb } from "@/lib/db/queries";
+import { LOCAL_SEED_USER_ID } from "@/lib/db/seed";
+import { parseWorkoutParam, workoutPath } from "@/lib/workouts/paths";
 
 export const dynamic = "force-dynamic";
 
 export default async function WorkoutDetailPage({ params }: { params: Promise<{ id: string }> }) {
-  const { id } = await params;
-  const result = await tryDb(() => getWorkoutDetail(id));
-  if (result.ok && !result.data) notFound();
+  const { id: raw } = await params;
+  const parsed = parseWorkoutParam(raw);
 
-  if (!result.ok) {
+  if (parsed.kind === "invalid") notFound();
+
+  const resolved = await tryDb(async () => {
+    if (parsed.kind === "uuid") {
+      const detail = await getWorkoutDetail(parsed.id);
+      return detail ? { detail, canonical: workoutPath(detail.performedOn, detail.sessionOrdinal) } : null;
+    }
+    const workoutId = await resolveWorkoutId(LOCAL_SEED_USER_ID, parsed.performedOn, parsed.sessionOrdinal);
+    if (!workoutId) return null;
+    const detail = await getWorkoutDetail(workoutId);
+    return detail
+      ? { detail, canonical: workoutPath(detail.performedOn, detail.sessionOrdinal) }
+      : null;
+  });
+
+  if (!resolved.ok) {
     return (
       <div className="space-y-4">
         <Link href="/workouts" className="text-sm text-[var(--accent)] hover:underline">
           ← Workouts
         </Link>
-        <p className="text-sm text-[var(--ink-muted)]">{result.error}</p>
+        <p className="text-sm text-[var(--ink-muted)]">{resolved.error}</p>
       </div>
     );
   }
+  if (!resolved.data) notFound();
 
-  const w = result.data!;
+  const { detail: w, canonical } = resolved.data;
+  // Old UUID bookmarks → permanent date URL
+  if (parsed.kind === "uuid" && canonical !== `/workouts/${raw}`) {
+    redirect(canonical);
+  }
 
   return (
     <div className="space-y-8">
@@ -33,8 +54,10 @@ export default async function WorkoutDetailPage({ params }: { params: Promise<{ 
         </p>
         <h1 className="font-[family-name:var(--font-sora)] text-3xl font-semibold tracking-tight text-[var(--ink)]">
           {w.performedOn}
+          {w.sessionOrdinal > 1 ? ` · session ${w.sessionOrdinal}` : ""}
           {w.titleRaw ? ` · ${w.titleRaw}` : ""}
         </h1>
+        <p className="font-mono text-[11px] text-[var(--ink-muted)]">{canonical}</p>
         {(w.gymName || (w.locationRaw && w.locationRaw.length > 0)) && (
           <p className="text-sm text-[var(--ink-muted)]">
             {w.gymName ?? "Unmapped location"}
@@ -47,12 +70,14 @@ export default async function WorkoutDetailPage({ params }: { params: Promise<{ 
         {w.exercises.map((ex) => (
           <section key={ex.id} className="space-y-2 border-t border-[var(--line)] pt-4">
             <h2 className="font-[family-name:var(--font-sora)] text-lg font-semibold text-[var(--ink)]">
-              {ex.label}
+              {ex.exerciseName}
+              {ex.variantName && ex.variantName !== "Default" ? (
+                <span className="font-normal text-[var(--ink-muted)]"> · {ex.variantName}</span>
+              ) : null}
             </h2>
-            <p className="text-xs text-[var(--ink-muted)]">
-              Catalog: {ex.exerciseName}
-              {ex.variantName ? ` · ${ex.variantName}` : ""}
-            </p>
+            {ex.label && ex.label !== ex.exerciseName ? (
+              <p className="text-xs text-[var(--ink-muted)]">As logged: {ex.label}</p>
+            ) : null}
             <ul className="space-y-1 font-mono text-sm text-[var(--ink-muted)]">
               {ex.sets
                 .filter((s) => s.segmentIndex === 1)
