@@ -138,32 +138,32 @@
       "lastDate": "2026-11-30"
     },
     "datasheet-9.txt": {
-      "sha256": "8887db8b3cdf2e07875a73c72d4f5866427654f5897a10c4a9714d0c00121c9a",
-      "bytes": 1582,
-      "lines": 160,
-      "nonBlankLines": 134,
-      "sessions": 4,
-      "exerciseBlocks": 22,
-      "setLines": 94,
-      "setRows": 94,
-      "segments": 103,
+      "sha256": "afccf54826f44ba1272d4559e9b39368eb90dc8a91ba957b6075e91ced798e53",
+      "bytes": 2013,
+      "lines": 208,
+      "nonBlankLines": 174,
+      "sessions": 5,
+      "exerciseBlocks": 28,
+      "setLines": 125,
+      "setRows": 125,
+      "segments": 135,
       "cardioEntries": 1,
       "unparsedLines": 0,
       "unresolvedExtraSegments": 0,
       "unresolvedChainSegments": 0,
       "firstDate": "2026-12-01",
-      "lastDate": "2026-12-04"
+      "lastDate": "2026-12-07"
     }
   },
   "totals": {
-    "bytes": 267336,
-    "lines": 25168,
-    "nonBlankLines": 23086,
-    "sessions": 692,
-    "exerciseBlocks": 4372,
-    "setLines": 16981,
-    "setRows": 17064,
-    "segments": 18744,
+    "bytes": 267767,
+    "lines": 25216,
+    "nonBlankLines": 23126,
+    "sessions": 693,
+    "exerciseBlocks": 4378,
+    "setLines": 17012,
+    "setRows": 17095,
+    "segments": 18776,
     "cardioEntries": 26,
     "unparsedLines": 0,
     "unresolvedExtraSegments": 0,
@@ -172,6 +172,6 @@
   "overlaps": {
     "exactDuplicateDates": 53,
     "conflictingDates": 1,
-    "expectedSessionsAfterExactDedupe": 639
+    "expectedSessionsAfterExactDedupe": 640
   }
 }

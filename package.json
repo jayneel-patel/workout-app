@@ -5,11 +5,19 @@
   "type": "module",
   "description": "Personal fitness analytics & adaptive workout platform",
   "scripts": {
+    "dev": "next dev",
+    "build": "next build",
+    "start": "next start",
+    "lint": "eslint .",
     "test": "vitest run",
     "test:watch": "vitest",
     "typecheck": "tsc --noEmit",
     "import:analyze": "tsx scripts/analyze-notes.ts",
     "validate:import": "tsx scripts/validate-import.ts",
+    "validate:db": "tsx scripts/validate-db.ts",
+    "validate:signoff": "tsx scripts/validate-signoff.ts",
+    "exercises:propose": "tsx scripts/exercises-propose.ts",
+    "exercises:merge": "tsx scripts/exercises-merge.ts",
     "verify:sample": "tsx scripts/verify-sample.ts",
     "verify:review": "tsx scripts/review-server.ts",
     "db:up": "docker compose up -d db",
@@ -18,16 +26,30 @@
     "db:smoke": "tsx scripts/db-smoke.ts",
     "db:commit-notes": "tsx scripts/db-commit-notes.ts",
     "db:rollback-batch": "tsx scripts/db-rollback-batch.ts",
-    "db:reset": "docker compose down -v && docker compose up -d db && sleep 3 && tsx scripts/db-migrate.ts && tsx scripts/db-smoke.ts"
+    "db:reset": "docker compose down && rm -rf .pgdata && docker compose up -d db && sleep 4 && tsx scripts/db-migrate.ts && tsx scripts/db-smoke.ts",
+    "exercises:resolve": "tsx scripts/exercises-resolve.ts",
+    "exercises:judge": "tsx scripts/exercises-judge-resolve.ts",
+    "catalog:apply": "tsx scripts/catalog-apply.ts"
   },
+
   "devDependencies": {
+    "@tailwindcss/postcss": "^4.3.5",
     "@types/node": "^26.6.11",
     "@types/pg": "^8.23.1",
+    "@types/react": "^19.3.3",
+    "@types/react-dom": "^19.3.0",
+    "eslint": "^10.16.0",
+    "eslint-config-next": "^16.5.1",
+    "postcss": "^8.5.34",
+    "tailwindcss": "^4.3.5",
     "tsx": "^4.23.15",
     "typescript": "^7.0.2",
     "vitest": "^4.1.12"
   },
   "dependencies": {
-    "pg": "^8.23.1"
+    "next": "^16.5.1",
+    "pg": "^8.23.1",
+    "react": "^19.3.1",
+    "react-dom": "^19.3.1"
   }
 }

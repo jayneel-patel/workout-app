@@ -1,0 +1,357 @@
+import { getPool } from "./client";
+import { LOCAL_SEED_USER_ID } from "./seed";
+
+export interface AppStats {
+  workouts: number;
+  sets: number;
+  exercises: number;
+  batches: number;
+  lastWorkoutOn: string | null;
+}
+
+export interface ImportBatchRow {
+  importBatchId: string;
+  fileName: string;
+  fileSha256: string;
+  lineCount: number;
+  status: string;
+  validationStatus: string;
+  rawLineRows: number;
+  rawRecordRows: number;
+  workoutRows: number;
+  committedAt: string | null;
+}
+
+/** Phase 1: read the local seed profile until Auth lands. */
+export async function getSeedUserStats(userId = LOCAL_SEED_USER_ID): Promise<AppStats> {
+  const pool = getPool();
+  const { rows } = await pool.query<{
+    workouts: string;
+    sets: string;
+    exercises: string;
+    batches: string;
+    last_workout_on: string | null;
+  }>(
+    `SELECT
+       (SELECT count(*)::text FROM workouts WHERE user_id = $1::uuid) AS workouts,
+       (SELECT count(*)::text FROM workout_sets ws
+          JOIN workout_exercises we ON we.id = ws.workout_exercise_id
+          JOIN workouts w ON w.id = we.workout_id
+         WHERE w.user_id = $1::uuid) AS sets,
+       (SELECT count(*)::text FROM exercises WHERE user_id = $1::uuid) AS exercises,
+       (SELECT count(*)::text FROM import_batches
+         WHERE user_id = $1::uuid AND status = 'committed') AS batches,
+       (SELECT max(performed_on)::text FROM workouts WHERE user_id = $1::uuid) AS last_workout_on`,
+    [userId],
+  );
+  const r = rows[0]!;
+  return {
+    workouts: Number(r.workouts),
+    sets: Number(r.sets),
+    exercises: Number(r.exercises),
+    batches: Number(r.batches),
+    lastWorkoutOn: r.last_workout_on,
+  };
+}
+
+export async function listImportBatches(userId = LOCAL_SEED_USER_ID): Promise<ImportBatchRow[]> {
+  const pool = getPool();
+  const { rows } = await pool.query<{
+    import_batch_id: string;
+    file_name: string;
+    file_sha256: string;
+    line_count: number;
+    status: string;
+    validation_status: string;
+    raw_line_rows: string;
+    raw_record_rows: string;
+    workout_rows: string;
+    committed_at: Date | null;
+  }>(
+    `SELECT
+       r.import_batch_id::text,
+       r.file_name,
+       r.file_sha256,
+       r.line_count,
+       r.status::text,
+       r.validation_status::text,
+       r.raw_line_rows::text,
+       r.raw_record_rows::text,
+       r.workout_rows::text,
+       b.committed_at
+     FROM v_import_reconciliation r
+     JOIN import_batches b ON b.id = r.import_batch_id
+     WHERE r.user_id = $1::uuid
+     ORDER BY b.created_at`,
+    [userId],
+  );
+  return rows.map((r) => ({
+    importBatchId: r.import_batch_id,
+    fileName: r.file_name,
+    fileSha256: r.file_sha256,
+    lineCount: r.line_count,
+    status: r.status,
+    validationStatus: r.validation_status,
+    rawLineRows: Number(r.raw_line_rows),
+    rawRecordRows: Number(r.raw_record_rows),
+    workoutRows: Number(r.workout_rows),
+    committedAt: r.committed_at ? r.committed_at.toISOString() : null,
+  }));
+}
+
+export async function tryDb<T>(fn: () => Promise<T>): Promise<{ ok: true; data: T } | { ok: false; error: string }> {
+  try {
+    return { ok: true, data: await fn() };
+  } catch (err) {
+    const message = err instanceof Error ? err.message : String(err);
+    return { ok: false, error: message };
+  }
+}
+
+export interface WorkoutListItem {
+  id: string;
+  performedOn: string;
+  titleRaw: string | null;
+  gymName: string | null;
+  exerciseCount: number;
+  setCount: number;
+}
+
+export interface GymRow {
+  id: string;
+  name: string;
+  workoutCount: number;
+  variants: string[];
+}
+
+export interface VariantRow {
+  id: string;
+  name: string;
+  exerciseName: string;
+  weightUnit: string | null;
+  comparabilityGroup: string | null;
+  uses: number;
+}
+
+export interface WorkoutDetail {
+  id: string;
+  performedOn: string;
+  titleRaw: string | null;
+  originalDateText: string;
+  locationRaw: string[] | null;
+  gymName: string | null;
+  exercises: {
+    id: string;
+    order: number;
+    label: string;
+    exerciseName: string;
+    variantName: string | null;
+    sets: {
+      setNumber: number;
+      segmentIndex: number;
+      segmentKind: string;
+      weightLogged: number | null;
+      weightKind: string;
+      reps: number | null;
+      rawSetText: string;
+      side: string | null;
+      grip: string | null;
+    }[];
+  }[];
+}
+
+export async function listRecentWorkouts(
+  userId = LOCAL_SEED_USER_ID,
+  limit = 40,
+): Promise<WorkoutListItem[]> {
+  const pool = getPool();
+  const { rows } = await pool.query<{
+    id: string;
+    performed_on: string;
+    title_raw: string | null;
+    gym_name: string | null;
+    exercise_count: string;
+    set_count: string;
+  }>(
+    `SELECT w.id::text,
+            w.performed_on::text,
+            w.title_raw,
+            g.name AS gym_name,
+            count(DISTINCT we.id)::text AS exercise_count,
+            count(ws.id)::text AS set_count
+     FROM workouts w
+     LEFT JOIN gyms g ON g.id = w.gym_id
+     LEFT JOIN workout_exercises we ON we.workout_id = w.id
+     LEFT JOIN workout_sets ws ON ws.workout_exercise_id = we.id
+     WHERE w.user_id = $1::uuid
+     GROUP BY w.id, w.performed_on, w.title_raw, g.name
+     ORDER BY w.performed_on DESC, w.session_ordinal DESC
+     LIMIT $2`,
+    [userId, limit],
+  );
+  return rows.map((r) => ({
+    id: r.id,
+    performedOn: r.performed_on,
+    titleRaw: r.title_raw,
+    gymName: r.gym_name,
+    exerciseCount: Number(r.exercise_count),
+    setCount: Number(r.set_count),
+  }));
+}
+
+export async function listGyms(userId = LOCAL_SEED_USER_ID): Promise<GymRow[]> {
+  const pool = getPool();
+  const { rows } = await pool.query<{
+    id: string;
+    name: string;
+    workout_count: string;
+    variants: string[];
+  }>(
+    `SELECT g.id::text,
+            g.name,
+            count(DISTINCT w.id)::text AS workout_count,
+            g.location_text_variants AS variants
+     FROM gyms g
+     LEFT JOIN workouts w ON w.gym_id = g.id
+     WHERE g.user_id = $1::uuid
+     GROUP BY g.id, g.name, g.location_text_variants
+     ORDER BY count(DISTINCT w.id) DESC, g.name`,
+    [userId],
+  );
+  return rows.map((r) => ({
+    id: r.id,
+    name: r.name,
+    workoutCount: Number(r.workout_count),
+    variants: r.variants ?? [],
+  }));
+}
+
+export async function listTopVariants(
+  userId = LOCAL_SEED_USER_ID,
+  limit = 40,
+): Promise<VariantRow[]> {
+  const pool = getPool();
+  const { rows } = await pool.query<{
+    id: string;
+    name: string;
+    exercise_name: string;
+    weight_unit: string | null;
+    comparability_group: string | null;
+    uses: string;
+  }>(
+    `SELECT v.id::text,
+            v.name,
+            e.canonical_name AS exercise_name,
+            v.weight_unit::text,
+            v.comparability_group,
+            count(we.id)::text AS uses
+     FROM exercise_variants v
+     JOIN exercises e ON e.id = v.exercise_id
+     LEFT JOIN workout_exercises we ON we.variant_id = v.id
+     WHERE v.user_id = $1::uuid
+     GROUP BY v.id, v.name, e.canonical_name, v.weight_unit, v.comparability_group
+     ORDER BY count(we.id) DESC, e.canonical_name, v.name
+     LIMIT $2`,
+    [userId, limit],
+  );
+  return rows.map((r) => ({
+    id: r.id,
+    name: r.name,
+    exerciseName: r.exercise_name,
+    weightUnit: r.weight_unit,
+    comparabilityGroup: r.comparability_group,
+    uses: Number(r.uses),
+  }));
+}
+
+export async function getWorkoutDetail(
+  workoutId: string,
+  userId = LOCAL_SEED_USER_ID,
+): Promise<WorkoutDetail | null> {
+  const pool = getPool();
+  const { rows: head } = await pool.query<{
+    id: string;
+    performed_on: string;
+    title_raw: string | null;
+    original_date_text: string;
+    location_raw: string[] | null;
+    gym_name: string | null;
+  }>(
+    `SELECT w.id::text, w.performed_on::text, w.title_raw, w.original_date_text, w.location_raw,
+            g.name AS gym_name
+     FROM workouts w
+     LEFT JOIN gyms g ON g.id = w.gym_id
+     WHERE w.id = $1::uuid AND w.user_id = $2::uuid`,
+    [workoutId, userId],
+  );
+  if (!head[0]) return null;
+
+  const { rows: exercises } = await pool.query<{
+    id: string;
+    exercise_order: number;
+    original_label: string;
+    canonical_name: string;
+    variant_name: string | null;
+  }>(
+    `SELECT we.id::text, we.exercise_order, we.original_label, e.canonical_name,
+            v.name AS variant_name
+     FROM workout_exercises we
+     JOIN exercises e ON e.id = we.exercise_id
+     LEFT JOIN exercise_variants v ON v.id = we.variant_id
+     WHERE we.workout_id = $1::uuid
+     ORDER BY we.exercise_order`,
+    [workoutId],
+  );
+
+  const detail: WorkoutDetail = {
+    id: head[0].id,
+    performedOn: head[0].performed_on,
+    titleRaw: head[0].title_raw,
+    originalDateText: head[0].original_date_text,
+    locationRaw: head[0].location_raw,
+    gymName: head[0].gym_name,
+    exercises: [],
+  };
+
+  for (const ex of exercises) {
+    const { rows: sets } = await pool.query<{
+      set_number: number;
+      segment_index: number;
+      segment_kind: string;
+      weight_logged: string | null;
+      weight_kind: string;
+      reps: string | null;
+      raw_set_text: string;
+      side: string | null;
+      grip: string | null;
+    }>(
+      `SELECT set_number, segment_index, segment_kind::text,
+              weight_logged::text, weight_kind::text, reps::text,
+              raw_set_text, side::text, grip::text
+       FROM workout_sets
+       WHERE workout_exercise_id = $1::uuid
+       ORDER BY set_number, segment_index`,
+      [ex.id],
+    );
+    detail.exercises.push({
+      id: ex.id,
+      order: ex.exercise_order,
+      label: ex.original_label,
+      exerciseName: ex.canonical_name,
+      variantName: ex.variant_name,
+      sets: sets.map((s) => ({
+        setNumber: s.set_number,
+        segmentIndex: s.segment_index,
+        segmentKind: s.segment_kind,
+        weightLogged: s.weight_logged != null ? Number(s.weight_logged) : null,
+        weightKind: s.weight_kind,
+        reps: s.reps != null ? Number(s.reps) : null,
+        rawSetText: s.raw_set_text,
+        side: s.side,
+        grip: s.grip,
+      })),
+    });
+  }
+
+  return detail;
+}

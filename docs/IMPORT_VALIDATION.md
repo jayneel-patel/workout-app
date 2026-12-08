@@ -227,9 +227,9 @@ Committed:              N − K ± edits   (must equal V6 counts)
 | `src/lib/validation/sampling.ts`, `scripts/verify-sample.ts` (`npm run verify:sample`) | built | V8: seeded, reproducible sample with a side-by-side report in `data-private/verification/` (git-ignored). |
 | `scripts/review-server.ts` (`npm run verify:review`) | built | Local review page: mark each sampled session Matches / Doesn't match / Not sure, add comments (autosaved to `data-private/verification/review-seed-<seed>.json`, git-ignored; stale if the source text changes), export mismatches + comments as Markdown. Comments will later be loaded into `import_review_decisions`. |
 | `tests/validation/*` | built | Synthetic-fixture unit tests, **mutation tests** (changed weight/reps/date, missing set/session, invented segment, altered bytes must each be caught), sampling determinism, real-data baseline test (skipped when `data-samples/` is absent). |
-| `raw_import_lines` / `import_review_decisions` / `validation_*` migrations | not yet | Evidence storage (see `DATA_DICTIONARY.md`). |
-| `v_session_render` + V6 checker | not yet | Round-trip proof from database rows. |
-| Sign-off recording (V8 → `validation_signoffs`) | not yet | Needs the database. |
+| `raw_import_lines` / `import_review_decisions` / `validation_*` migrations | done | Evidence storage (see `DATA_DICTIONARY.md`). |
+| `v_session_render` + V6 checker | done | `npm run validate:db` — file rebuild, counts, orphans, line links, dates, nulls, histograms, set/label round-trip. |
+| Sign-off recording (V8 → `validation_signoffs`) | done | `npm run validate:signoff` persists V6 runs/checks; `-- --sign` writes signoffs + sets batches to `signed_off` (sampled record IDs from `review-seed-*.json`). |
 
 ### Findings from the first full run (parser v0.1.0)
 

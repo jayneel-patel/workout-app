@@ -1,63 +1,55 @@
 # Workout app
 
-Personal fitness analytics and adaptive workout platform (Phase 1: historical notes import).
+Personal fitness analytics and adaptive workout platform.
+
+**Audience:** you + close friends.  
+**Host (free):** Vercel (app) + Supabase (Postgres). Local Docker for development. See [`docs/HOSTING.md`](docs/HOSTING.md).
 
 ## Prerequisites
 
 - Node 25+
-- Docker Desktop (for local Postgres)
+- Docker Desktop (local Postgres)
 
 ## Setup
 
 ```bash
 cp .env.example .env
 npm install
-npm run db:up        # starts Postgres on localhost:5433
-npm run db:migrate   # applies db/migrations/*
-npm run db:smoke     # verifies tables, views, seed user
+npm run db:up        # Postgres on localhost:5433
+npm run db:migrate
+npm run db:smoke
+npm run dev          # http://localhost:3000
 ```
-
-`DATABASE_URL` defaults to port **5433** so it does not collide with a host Postgres on 5432.
 
 ## Useful scripts
 
 | Script | Purpose |
 |---|---|
-| `npm test` | Parser + validation tests |
-| `npm run validate:import` | V0–V4/V7 reconciliation on `data-samples/` |
-| `npm run verify:review` | Local spot-check review UI |
-| `npm run db:up` / `db:down` | Start/stop Postgres |
-| `npm run db:migrate` | Apply SQL migrations |
-| `npm run db:smoke` | Connection + schema check |
-| `npm run db:commit-notes` | Commit `data-samples/datasheet-*.txt` for a user (`--user-id`, `--dry-run`, `--file`) |
-| `npm run db:rollback-batch` | Roll back one import batch (keeps raw lines) |
-| `npm run db:reset` | Wipe volume, recreate, migrate, smoke |
+| `npm run dev` | Next.js app (reads local DB) |
+| `npm test` | Parser + validation + import tests |
+| `npm run validate:import` | V0–V4/V7 on `data-samples/` |
+| `npm run validate:db` | V6 read-back: DB rebuild/counts/round-trip vs notes |
+| `npm run validate:signoff` | Persist V6 to DB; add `-- --sign` to write `validation_signoffs` |
+| `npm run exercises:propose` | Suggest exercise merges (no writes) |
+| `npm run exercises:merge` | Apply an approved merge (`--keep` / `--merge`) |
+| `npm run exercises:resolve` | Auto-apply safe merges (same word-bag + clear typos; most-used name wins) |
+| `npm run catalog:apply` | Upsert gyms from `location_raw` + variants from MAG/qualifiers; link rows |
+| `npm run db:commit-notes` | Commit notes files for a user (`--user-id`, `--dry-run`) |
+| `npm run db:rollback-batch` | Roll back one import batch |
+| `npm run db:reset` | Wipe local DB volume, migrate, smoke |
 
 ## Data layout
 
-- `data-samples/` — personal notes exports (git-ignored)
+- `data-samples/` — personal notes (git-ignored)
 - `data-private/` — local reports (git-ignored)
-- `docs/` — architecture, data dictionary, validation strategy, checklist, backburner roadmap
-- `db/migrations/` — Phase 1 Postgres schema
+- `docs/` — architecture, dictionary, validation, hosting, backburner
+- `db/migrations/` — Postgres schema (local + Supabase)
+- `src/app/` — Next.js UI
 
-## Import (any user)
+## Deploy later (when ready)
 
-```bash
-# Dry-run (no writes)
-npm run db:commit-notes -- --dry-run
+1. Free Supabase project → pooler `DATABASE_URL`
+2. Migrate + load data once
+3. Vercel project → set `DATABASE_URL` → deploy
 
-# Commit all datasheets for the local seed user
-npm run db:commit-notes
-
-# Commit for another onboarded user
-npm run db:commit-notes -- --user-id <uuid>
-
-# Roll back if needed
-npm run db:rollback-batch -- <batch-uuid>
-```
-
-Same pipeline for every profile: parse → raw lines/records → observed workouts/sets under that `user_id`.
-
-## Next (Phase 1)
-
-Commit real datasheets, V6 DB round-trip validation, then exercise alias review UI.
+No separate backend host needed for Phase 1–3.

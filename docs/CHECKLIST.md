@@ -19,21 +19,23 @@ Legend: [x] done · [~] in progress · [ ] todo · [?] waiting on user
 - [x] Per-hand reps (`14 x 8L x 6R`) resolved with `side` field
 - [x] Review page with per-session match/mismatch/comment (`npm run verify:review`)
 - [x] Spot-check decisions resolved by interpretation (0 needsDecision; parser notes-0.2.0)
-- [ ] Formal sign-off record (needs the DB for `validation_signoffs`)
+- [x] Formal sign-off record (`npm run validate:signoff -- --sign` → `validation_runs`/`checks`/`signoffs`; batches `signed_off`)
 - [x] `10 x N` (dips) = reps + grip letter
 - [x] Date/chronology/conflict/unparsed decisions resolved by interpretation (see ARCHITECTURE decisions log)
-- [ ] Exercise normaliser + alias groups (propose → user approves)
-- [ ] Equipment variants / gyms model
+- [x] Exercise normaliser + alias groups (propose/resolve/judge; most-used name; equipment rules)
+- [x] Equipment variants / gyms model (`catalog:apply` → gyms + exercise_variants linked)
 - [x] Docker Postgres + migrations (`docker compose`, port 5433; `npm run db:migrate` / `db:smoke`)
 - [x] Raw layer persistence (`import_batches`, `raw_import_records`, `raw_import_lines`)
 - [x] Cross-file duplicate detection against DB (file hash + session fingerprint)
 - [x] Commit service (transactional) + rollback batch — multi-user ready via `user_id`
-- [x] Commit all personal datasheets for seed user (636 workouts / 17,083 set segments; overlaps excluded by fingerprint)
-- [ ] V6 DB read-back / round-trip validation
-- [ ] Next.js app shell + Import preview/review UI + Import history
-- [ ] Exercise database UI (aliases, custom exercises)
-- [x] README (setup + DB scripts; deployment later)
+- [x] Commit all personal datasheets for seed user (637 workouts after Dec 7 2026 session; overlaps excluded by fingerprint)
+- [x] V6 DB read-back / round-trip validation (`npm run validate:db` — 76 checks)
+- [x] Next.js app shell (home, import batches, workouts list/detail, exercises + merge proposals)
+- [x] Import preview/review UI + upload flow in the app (`/import/preview` + `/api/import/*`)
+- [x] Exercise database UI (proposals + top exercises with aliases/variants; merge still via CLI)
+- [x] README + free hosting plan (`docs/HOSTING.md`: Vercel + Supabase)
 - [x] Backburner ideas parked (`docs/ROADMAP_BACKBURNER.md`) — TDEE/macros/calendar, MFP/Health, kanban first-set autofill
+
 
 ## Phase 2–7
 Not started (see master spec + `docs/ROADMAP_BACKBURNER.md`). Starts only after Phase 1 data is validated.

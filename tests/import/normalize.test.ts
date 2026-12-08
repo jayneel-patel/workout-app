@@ -7,6 +7,11 @@ describe("normalizeAlias", () => {
     expect(normalizeAlias("Dumbell Curl")).toBe("dumbell curl");
     expect(normalizeAlias("Lat-Pulldown")).toBe("lat pulldown");
   });
+
+  it("collapses pull/push down variants", () => {
+    expect(normalizeAlias("Lat Pull-down")).toBe("lat pulldown");
+    expect(normalizeAlias("Tricep Push Down")).toBe("tricep pushdown");
+  });
 });
 
 describe("weightBasisForKind", () => {

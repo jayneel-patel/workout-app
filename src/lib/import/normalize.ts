@@ -10,6 +10,9 @@ export function normalizeAlias(text: string): string {
     .replace(/[-–—]/g, " ")
     .replace(/[''`]/g, "")
     .replace(/[^\p{L}\p{N}\s]+/gu, " ")
+    // Compound gym verbs so "pull-down" / "pull down" match "pulldown"
+    .replace(/\bpull\s+downs?\b/g, "pulldown")
+    .replace(/\bpush\s+downs?\b/g, "pushdown")
     .replace(/\s+/g, " ")
     .trim();
 }

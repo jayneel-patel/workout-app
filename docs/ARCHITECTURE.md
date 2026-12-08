@@ -7,8 +7,9 @@ Personal fitness analytics & adaptive workout platform. Single user today; schem
 
 | Concern | Choice | Notes |
 |---|---|---|
-| App | Next.js (App Router) + React + TypeScript + Tailwind | Added when Phase 1 UI starts (not yet installed) |
-| Database | PostgreSQL via **local Docker** now; Supabase later | Plain SQL migrations, no vendor-specific features required |
+| App | Next.js (App Router) + React + TypeScript + Tailwind | Hosted on **Vercel** (hobby/free) |
+| Database | PostgreSQL: **local Docker** now; **Supabase** in production | Same migrations both places; see `docs/HOSTING.md` |
+| Backend | Next.js route handlers / server actions | No separate API host unless workers appear later |
 | Validation | zod | Added with the DB/API layer |
 | Charts | Recharts | Phase 2 |
 | Tests | Vitest | Installed; parser has 63 tests |
@@ -17,7 +18,7 @@ Personal fitness analytics & adaptive workout platform. Single user today; schem
 ## Source data reality (discovered Dec 4 2026)
 
 The history is **not** XLSX/CSV. It is 9 plain-text exports of Notes-app notes (`data-samples/datasheet-*.txt`,
-git-ignored): ~692 sessions, May 2022 → Dec 2026, ~17k set lines, ~350 distinct exercise spellings.
+git-ignored): ~693 sessions, May 2022 → Dec 2026, ~17k set lines, ~350 distinct exercise spellings.
 XLSX/CSV import remains a requirement but is lower priority; the importer is built around a
 "source adapter → parsed session model" boundary so it can be added without touching the cleaning pipeline.
 
@@ -105,3 +106,19 @@ Later phases: templates, rotations, feedback, goals, milestones, daily_metrics, 
 - **2026-12-04 — Docker Postgres + Phase 1 migrations.** Local Postgres 16 on port 5433 (`docker compose`). Schema in `db/migrations/` matches `DATA_DICTIONARY.md` (users, raw, observed, decisions, validation, seed user, views).
 
 - **2026-12-07 — Import commit service (multi-user ready).** `src/lib/import/commitNotes.ts` writes raw + observed in one transaction for any `user_id`. Auto-creates per-user exercises/aliases from labels (`source=import`) so other onboarded users can import their own history later. Conflict exclusions and undated sessions stay in raw only. Rollback deletes observed rows, keeps raw, marks batch `rolled_back`. CLI: `npm run db:commit-notes` / `db:rollback-batch`. Future product ideas (TDEE, macros, calorie calendar, MFP/Health, kanban first-set autofill) parked in `docs/ROADMAP_BACKBURNER.md`.
+
+- **2026-12-07 — Free hosting target.** Vercel (Next.js) + Supabase (Postgres, Auth later) for you + close friends. Local Docker remains the default for development. Details in `docs/HOSTING.md`.
+
+- **2026-12-07 — V6 DB read-back.** `npm run validate:db` proves committed batches rebuild to the original file hash, counts match the parser (after exclusions/dup fingerprints), and set/exercise text round-trips into raw session records (76/76 pass on seed data).
+
+- **2026-12-07 — datasheet-9 + today’s session.** Appended Dec 7 2026 (Biceps, Back). Rolled back + re-committed sheet 9; golden baseline re-frozen; V6 green (5 sessions on sheet 9).
+
+- **2026-12-07 — Exercise merge proposals + workout browser.** Token-bag / subset / typo proposals via `exercises:propose` (never auto-merge). Approve with `exercises:merge`. App routes: `/workouts`, `/workouts/[id]`, `/exercises`.
+
+- **2026-12-07 — Bulk alias resolve.** `mergeRules` + `judgment`: pull≠push; machine/plate/smith/incline/decline/rope/MAG stay distinct; bar/flat ≈ normal; abbreviations (Incline Bench → Incline Bench Press) merged by judgment. Most-used name wins. ~199 exercises; leftover “proposals” are real distinct movements.
+
+- **2026-12-07 — Gyms & equipment variants.** `catalog:apply` upserts `gyms` from explicit `location_raw` (Home/School/New/Mark/Drexel seed) and `exercise_variants` from MAG / `#1`/`#2` / cable setups / plate / smith cues; links `workouts.gym_id` and `workout_exercises.variant_id`. App: `/catalog`. Weights never rescaled across variants.
+
+- **2026-12-07 — Formal Phase 1 sign-off.** `validate:signoff -- --sign` persisted V6 (76/76) into `validation_runs`/`validation_checks`, linked 61 V8 sampled `raw_import_records`, wrote `validation_signoffs` (`accepted`) for all 9 committed batches → `validation_status = signed_off`.
+
+- **2026-12-07 — In-app import preview.** `/import/preview` uploads/pastes notes, shows parse + dry-run commit plan, then commits via `/api/import/commit`.

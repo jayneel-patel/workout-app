@@ -1,0 +1,97 @@
+import { withClient } from "@/lib/db/client";
+import { LOCAL_SEED_USER_ID } from "@/lib/db/seed";
+import { tryDb } from "@/lib/db/queries";
+import { loadUserExercises, proposeMerges } from "@/lib/exercises/proposeMerges";
+
+export const dynamic = "force-dynamic";
+
+export default async function ExercisesPage() {
+  const result = await tryDb(() =>
+    withClient(async (client) => {
+      const exercises = await loadUserExercises(client, LOCAL_SEED_USER_ID);
+      const proposals = proposeMerges(exercises).filter((p) => p.confidence !== "low");
+      return { exercises, proposals };
+    }),
+  );
+
+  return (
+    <div className="space-y-10">
+      <div className="space-y-3">
+        <p className="font-[family-name:var(--font-sora)] text-xs font-semibold uppercase tracking-[0.2em] text-[var(--accent)]">
+          Catalog
+        </p>
+        <h1 className="font-[family-name:var(--font-sora)] text-3xl font-semibold tracking-tight text-[var(--ink)]">
+          Exercises
+        </h1>
+        <p className="max-w-2xl text-sm leading-relaxed text-[var(--ink-muted)]">
+          Imported spellings stay separate until you approve a merge. Variants (MAG, stations, cable setups) stay on
+          blocks for like-for-like progress. Review high/medium proposals below — nothing auto-merges.
+        </p>
+      </div>
+
+      {!result.ok ? (
+        <p className="text-sm text-[var(--ink-muted)]">{result.error}</p>
+      ) : (
+        <>
+          <section className="space-y-4">
+            <h2 className="font-[family-name:var(--font-sora)] text-xl font-semibold text-[var(--ink)]">
+              Merge proposals ({result.data.proposals.length})
+            </h2>
+            {result.data.proposals.length === 0 ? (
+              <p className="text-sm text-[var(--ink-muted)]">No high/medium proposals right now.</p>
+            ) : (
+              <ul className="space-y-5">
+                {result.data.proposals.slice(0, 40).map((p) => (
+                  <li key={p.memberIds.join("-")} className="border-t border-[var(--line)] pt-4">
+                    <p className="text-xs uppercase tracking-[0.14em] text-[var(--ink-muted)]">
+                      {p.confidence} · {p.reason}
+                    </p>
+                    <p className="mt-1 text-sm text-[var(--ink-muted)]">{p.note}</p>
+                    <ul className="mt-2 space-y-1 text-sm">
+                      {p.members.map((m) => (
+                        <li key={m.id} className={m.id === p.keepId ? "font-medium text-[var(--ink)]" : "text-[var(--ink-muted)]"}>
+                          {m.id === p.keepId ? "keep · " : "merge · "}
+                          {m.canonicalName}{" "}
+                          <span className="tabular-nums opacity-70">({m.uses})</span>
+                        </li>
+                      ))}
+                    </ul>
+                    <p className="mt-2 font-mono text-[11px] text-[var(--ink-muted)] break-all">
+                      npm run exercises:merge -- --keep {p.keepId} --merge{" "}
+                      {p.memberIds.filter((id) => id !== p.keepId).join(",")}
+                    </p>
+                  </li>
+                ))}
+              </ul>
+            )}
+          </section>
+
+          <section className="space-y-4">
+            <h2 className="font-[family-name:var(--font-sora)] text-xl font-semibold text-[var(--ink)]">
+              Top exercises ({result.data.exercises.length} total)
+            </h2>
+            <ul className="divide-y divide-[var(--line)]/70">
+              {result.data.exercises.slice(0, 50).map((e) => (
+                <li key={e.id} className="flex flex-wrap items-baseline justify-between gap-2 py-3 text-sm">
+                  <div className="min-w-0">
+                    <p className="text-[var(--ink)]">{e.canonicalName}</p>
+                    {e.variants.length > 0 ? (
+                      <p className="mt-0.5 text-xs text-[var(--accent-deep)]">{e.variants.join(" · ")}</p>
+                    ) : null}
+                    {e.aliases.length > 1 ? (
+                      <p className="mt-0.5 text-xs text-[var(--ink-muted)]">
+                        aliases: {e.aliases.filter((a) => a !== e.canonicalName).slice(0, 4).join(" · ")}
+                        {e.aliases.length > 5 ? "…" : ""}
+                      </p>
+                    ) : null}
+                  </div>
+                  <span className="tabular-nums text-[var(--ink-muted)]">{e.uses}</span>
+                </li>
+              ))}
+            </ul>
+          </section>
+        </>
+      )}
+    </div>
+  );
+}

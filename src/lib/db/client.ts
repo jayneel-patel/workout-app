@@ -1,14 +1,19 @@
 import pg from "pg";
 import { requireDatabaseUrl } from "./env";
 
-let pool: pg.Pool | null = null;
+const globalForPg = globalThis as typeof globalThis & { __workoutPgPool?: pg.Pool };
 
-/** Shared Pool for scripts and the commit service. Safe to call repeatedly. */
+/** Shared Pool for scripts, commit service, and Next.js server. Safe to call repeatedly. */
 export function getPool(): pg.Pool {
-  if (!pool) {
-    pool = new pg.Pool({ connectionString: requireDatabaseUrl() });
+  if (!globalForPg.__workoutPgPool) {
+    globalForPg.__workoutPgPool = new pg.Pool({
+      connectionString: requireDatabaseUrl(),
+      // Supabase / Neon poolers prefer fewer idle clients in serverless.
+      max: process.env.VERCEL ? 1 : 10,
+      idleTimeoutMillis: process.env.VERCEL ? 5_000 : 30_000,
+    });
   }
-  return pool;
+  return globalForPg.__workoutPgPool;
 }
 
 export async function withClient<T>(fn: (client: pg.PoolClient) => Promise<T>): Promise<T> {
@@ -35,8 +40,8 @@ export async function withTransaction<T>(fn: (client: pg.PoolClient) => Promise<
 }
 
 export async function closePool(): Promise<void> {
-  if (pool) {
-    await pool.end();
-    pool = null;
+  if (globalForPg.__workoutPgPool) {
+    await globalForPg.__workoutPgPool.end();
+    globalForPg.__workoutPgPool = undefined;
   }
 }
