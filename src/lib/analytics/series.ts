@@ -84,3 +84,34 @@ export function topExercisesBySessions(
       key,
     }));
 }
+
+/** Top movements by session count — setups combined (post-catalog default for featured charts). */
+export function topMovementsBySessions(
+  points: StrengthPoint[],
+  limit = 12,
+): { exerciseId: string; exerciseName: string; sessions: number; setups: number }[] {
+  const map = new Map<
+    string,
+    { exerciseId: string; exerciseName: string; days: Set<string>; variants: Set<string> }
+  >();
+  for (const p of points) {
+    const cur = map.get(p.exerciseId) ?? {
+      exerciseId: p.exerciseId,
+      exerciseName: p.exerciseName,
+      days: new Set<string>(),
+      variants: new Set<string>(),
+    };
+    cur.days.add(p.performedOn);
+    if (p.variantId) cur.variants.add(p.variantId);
+    map.set(p.exerciseId, cur);
+  }
+  return [...map.values()]
+    .map((v) => ({
+      exerciseId: v.exerciseId,
+      exerciseName: v.exerciseName,
+      sessions: v.days.size,
+      setups: Math.max(1, v.variants.size),
+    }))
+    .sort((a, b) => b.sessions - a.sessions || a.exerciseName.localeCompare(b.exerciseName))
+    .slice(0, limit);
+}

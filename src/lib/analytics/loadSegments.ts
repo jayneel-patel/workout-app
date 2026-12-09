@@ -1,9 +1,12 @@
 import type pg from "pg";
 import { epleyE1rm } from "./e1rm";
-import { ANALYTICS_FLOOR_DATE, clampToAnalyticsFloor } from "./floor";
+import { ANALYTICS_FLOOR_DATE } from "./floor";
 import type { StrengthPoint } from "./types";
 
-/** Load PR/e1RM-eligible segments. Always floored at 2025-01-01 for analytics. */
+/**
+ * Load PR/e1RM-eligible segments.
+ * Defaults to the analytics floor (2025-01-01); pass an earlier `since` for full history.
+ */
 export async function loadStrengthPoints(
   client: pg.PoolClient,
   userId: string,
@@ -15,11 +18,12 @@ export async function loadStrengthPoints(
     implement?: string;
     angle?: string;
     attachment?: string;
+    grip?: string;
   } = {},
 ): Promise<StrengthPoint[]> {
   const params: unknown[] = [userId];
   let filter = "";
-  const since = clampToAnalyticsFloor(opts.since ?? ANALYTICS_FLOOR_DATE);
+  const since = opts.since ?? ANALYTICS_FLOOR_DATE;
   params.push(since);
   filter += ` AND ves.performed_on >= $${params.length}::date`;
 
@@ -28,7 +32,7 @@ export async function loadStrengthPoints(
     filter += ` AND ves.exercise_id = $${params.length}::uuid`;
   }
   if (opts.until) {
-    params.push(clampToAnalyticsFloor(opts.until));
+    params.push(opts.until);
     filter += ` AND ves.performed_on <= $${params.length}::date`;
   }
   if (opts.muscleGroup && opts.muscleGroup !== "all") {
@@ -47,6 +51,10 @@ export async function loadStrengthPoints(
   if (opts.attachment && opts.attachment !== "all") {
     params.push(opts.attachment);
     filter += ` AND v.attachment = $${params.length}`;
+  }
+  if (opts.grip && opts.grip !== "all") {
+    params.push(opts.grip);
+    filter += ` AND v.grip = $${params.length}`;
   }
 
   const { rows } = await client.query<{

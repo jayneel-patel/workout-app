@@ -1,7 +1,9 @@
+import Link from "next/link";
 import { withClient } from "@/lib/db/client";
 import { LOCAL_SEED_USER_ID } from "@/lib/db/seed";
 import { tryDb } from "@/lib/db/queries";
 import { loadUserExercises, proposeMerges } from "@/lib/exercises/proposeMerges";
+import { exerciseSlug } from "@/lib/exercises/slugs";
 
 export const dynamic = "force-dynamic";
 
@@ -24,8 +26,8 @@ export default async function ExercisesPage() {
           Exercises
         </h1>
         <p className="max-w-2xl text-sm leading-relaxed text-[var(--ink-muted)]">
-          Technique-distinct movements stay separate (Hammer Curl ≠ Curl ≠ Preacher Curl). Equipment, angle, and
-          attachments are variants for filtering — run{" "}
+          Curl techniques (hammer, preacher, bayesian…) live as variants under Curl. Leg Curl stays separate
+          (hamstrings). Edit setups on each exercise’s variants page — run{" "}
           <span className="font-mono text-[11px]">npm run catalog:regroup</span> after imports.
         </p>
       </div>
@@ -75,11 +77,25 @@ export default async function ExercisesPage() {
               {result.data.exercises.slice(0, 50).map((e) => (
                 <li key={e.id} className="flex flex-wrap items-baseline justify-between gap-2 py-3 text-sm">
                   <div className="min-w-0">
-                    <p className="text-[var(--ink)]">{e.canonicalName}</p>
+                    <p className="text-[var(--ink)]">
+                      <Link
+                        href={`/exercises/${exerciseSlug(e.canonicalName)}/variants`}
+                        className="hover:text-[var(--accent)]"
+                      >
+                        {e.canonicalName}
+                      </Link>
+                    </p>
                     {e.variants.length > 0 ? (
                       <p className="mt-0.5 text-xs text-[var(--accent-deep)]">
                         {e.variants.slice(0, 4).join(" · ")}
                         {e.variants.length > 4 ? ` · +${e.variants.length - 4} setups` : ""}
+                        {" · "}
+                        <Link
+                          href={`/exercises/${exerciseSlug(e.canonicalName)}/variants`}
+                          className="text-[var(--ink-muted)] hover:text-[var(--accent)]"
+                        >
+                          edit
+                        </Link>
                       </p>
                     ) : null}
                     {e.aliases.length > 1 ? (
@@ -89,7 +105,16 @@ export default async function ExercisesPage() {
                       </p>
                     ) : null}
                   </div>
-                  <span className="tabular-nums text-[var(--ink-muted)]">{e.uses}</span>
+                  <div className="text-right text-xs tabular-nums text-[var(--ink-muted)]">
+                    <p>{e.uses} blocks</p>
+                    {!e.inAnalyticsWindow ? (
+                      <p className="mt-0.5 text-[10px] uppercase tracking-[0.12em] text-[var(--ink-muted)]">
+                        pre-2025 only
+                      </p>
+                    ) : e.lastPerformedOn ? (
+                      <p className="mt-0.5 opacity-80">to {e.lastPerformedOn}</p>
+                    ) : null}
+                  </div>
                 </li>
               ))}
             </ul>

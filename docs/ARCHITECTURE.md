@@ -127,6 +127,12 @@ Later phases: templates, rotations, feedback, goals, milestones, daily_metrics, 
 
 - **2026-12-07 — Analytics depth.** Date-range presets, weekly volume/frequency, top-by-volume list, all-variants labelled view. Workout URLs are `/workouts/YYYY-MM-DD`; exercise analytics use name slugs.
 
-- **2026-12-07 — 2025 analytics floor + muscle classification.** Charts/PRs/volume only use `performed_on >= 2025-01-01`. Pre-2025 remains imported for migration/cleaning practice. `title_muscle_groups` + `primary_muscle_group` derived from titles/names via `catalog:classify-muscles`.
+- **2026-12-07 — 2025 analytics floor + muscle classification.** Charts/PRs/volume **default** to `performed_on >= 2025-01-01`. Pre-2025 remains imported; opt in via `range=all` or a custom from-date (soft floor, not hard exclusion). `title_muscle_groups` + `primary_muscle_group` derived from titles/names via `catalog:classify-muscles`.
 
 - **2026-12-07 — Base exercise + setup attributes.** Equipment/angle/attachment spellings collapse into one canonical movement (`Lat Pulldown`, `Bench Press`, …) via `catalog:regroup`. Distinctions stored on `exercise_variants` (`implement`, `angle`, `attachment`, …) so graphs filter “all Lat Pulldown” or “incline dumbbell only”.
+
+- **2026-12-08 — Catalog + Phase 2 revamp.** Technique-distinct curls stay separate exercises; equipment on variants. Manual `/workouts/new` upserts setups. Analytics featured charts are movement-level (setups combined); exercise detail adds summary stats, recent sessions, grip filter, and weight/volume chart toggle.
+
+- **2026-12-08 — Curl/row catalog + variant editing.** Hammer/preacher/bayesian/spider/concentration fold under **Curl** as variant attrs; **Leg Curl** stays separate and maps to **hamstrings** (not biceps). **Upright Row** → **Row** · Upright. Variant editor at `/exercises/[slug]/variants`.
+
+- **2026-12-08 — Soft analytics floor + Phase 3 kickoff.** Default charts stay since-2025; **All history** / custom from unlocks pre-2025. Archived Isometric Leg Hold. Migration `010`: `workout_templates` / `workout_template_exercises`, `workout_status` +`planned`/`skipped`, `workout_source` +`template`, `workouts.template_id`. UI: `/templates`, `/session`, first-set suggestions from recent like-for-like history.

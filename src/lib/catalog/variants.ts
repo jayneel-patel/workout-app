@@ -82,7 +82,8 @@ export function refineImplement(d: DecomposedExercise): DecomposedExercise {
       d.baseName === "Tricep Pushdown" ||
       d.baseName === "Row" ||
       d.baseName === "Pullover" ||
-      d.baseName === "Ab Crunch"
+      d.baseName === "Ab Crunch" ||
+      d.attachment === "Bayesian"
     ) {
       implement = "cable";
     }
@@ -132,6 +133,97 @@ export function enrichWithQualifiers(d: DecomposedExercise, qualifiers: string[]
     variantLabel: composeVariantLabel(attrs, d.baseName),
     comparabilityGroup: comparabilityGroupFor(attrs, d.baseName),
   });
+}
+
+/** Update an existing variant's display name and/or setup attributes. */
+export async function updateVariant(
+  client: pg.PoolClient,
+  userId: string,
+  variantId: string,
+  patch: Partial<VariantSpec> & { name?: string },
+): Promise<{ id: string; name: string }> {
+  const { rows: existing } = await client.query<{
+    id: string;
+    exercise_id: string;
+    name: string;
+    implement: string | null;
+    angle: string | null;
+    attachment: string | null;
+    stance: string | null;
+    grip: string | null;
+    unilateral: boolean;
+    station: string | null;
+    weight_unit: string | null;
+    weight_basis: string | null;
+  }>(
+    `SELECT id::text, exercise_id::text, name, implement, angle, attachment, stance, grip, unilateral, station,
+            weight_unit::text, weight_basis::text
+     FROM exercise_variants WHERE id = $1::uuid AND user_id = $2::uuid`,
+    [variantId, userId],
+  );
+  if (!existing[0]) throw new Error("Variant not found");
+  const cur = existing[0];
+  const nextName = patch.name?.trim() || cur.name;
+  const implement = patch.implement ?? cur.implement;
+  const angle = patch.angle !== undefined ? patch.angle : cur.angle;
+  const attachment = patch.attachment !== undefined ? patch.attachment : cur.attachment;
+  const stance = patch.stance !== undefined ? patch.stance : cur.stance;
+  const grip = patch.grip !== undefined ? patch.grip : cur.grip;
+  const unilateral = patch.unilateral ?? cur.unilateral;
+  const station = patch.station !== undefined ? patch.station : cur.station;
+  const attrs = {
+    implement: (implement ?? "unknown") as SetupAttributes["implement"],
+    angle: angle as SetupAttributes["angle"],
+    attachment,
+    stance: stance as SetupAttributes["stance"],
+    grip,
+    unilateral: !!unilateral,
+    station,
+  };
+  const comparabilityGroup = patch.comparabilityGroup ?? comparabilityGroupFor(attrs);
+
+  if (nextName !== cur.name) {
+    const { rows: clash } = await client.query<{ id: string }>(
+      `SELECT id::text FROM exercise_variants
+       WHERE exercise_id = $1::uuid AND name = $2 AND id <> $3::uuid`,
+      [cur.exercise_id, nextName, variantId],
+    );
+    if (clash[0]) throw new Error(`Variant name "${nextName}" already exists on this exercise`);
+  }
+
+  const { rows } = await client.query<{ id: string; name: string }>(
+    `UPDATE exercise_variants SET
+       name = $3,
+       implement = $4,
+       angle = $5,
+       attachment = $6,
+       stance = $7,
+       grip = $8,
+       unilateral = $9,
+       station = $10,
+       comparability_group = $11,
+       weight_unit = coalesce($12::weight_unit, weight_unit),
+       weight_basis = coalesce($13::weight_basis, weight_basis),
+       updated_at = now()
+     WHERE id = $1::uuid AND user_id = $2::uuid
+     RETURNING id::text, name`,
+    [
+      variantId,
+      userId,
+      nextName,
+      implement,
+      angle,
+      attachment,
+      stance,
+      grip,
+      unilateral,
+      station,
+      comparabilityGroup,
+      patch.weightUnit ?? null,
+      patch.weightBasis ?? null,
+    ],
+  );
+  return rows[0]!;
 }
 
 export async function ensureVariant(

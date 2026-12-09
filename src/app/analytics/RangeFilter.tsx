@@ -44,6 +44,7 @@ export function RangeFilter({
 
   const pills: { id: string; label: string }[] = [
     { id: "since_2025", label: "Since 2025" },
+    { id: "all", label: "All history" },
     { id: "90d", label: "90 days" },
     { id: "180d", label: "6 months" },
     { id: "365d", label: "1 year" },
@@ -63,6 +64,10 @@ export function RangeFilter({
     "traps",
     "lower_back",
     "forearms",
+    "quads",
+    "hamstrings",
+    "glutes",
+    "calves",
   ];
 
   return (
@@ -93,7 +98,13 @@ export function RangeFilter({
           <button
             key={m}
             type="button"
-            onClick={() => go({ range: preset === "since_2025" ? undefined : preset, to, muscle: m })}
+            onClick={() =>
+              go({
+                range: preset === "since_2025" ? undefined : preset,
+                to,
+                muscle: m,
+              })
+            }
             className={`rounded-md px-2.5 py-1 text-[11px] font-medium transition ${
               (muscle ?? "all") === m
                 ? "bg-[var(--accent-deep)] text-white"
@@ -113,10 +124,11 @@ export function RangeFilter({
         }}
       >
         <label className="space-y-1 text-sm">
-          <span className="text-[var(--ink-muted)]">From (min {ANALYTICS_FLOOR_DATE})</span>
+          <span className="text-[var(--ink-muted)]">
+            From <span className="opacity-70">(default floor {ANALYTICS_FLOOR_DATE})</span>
+          </span>
           <input
             type="date"
-            min={ANALYTICS_FLOOR_DATE}
             value={customFrom}
             onChange={(e) => setCustomFrom(e.target.value)}
             className="block rounded-md border border-[var(--line)] bg-[var(--bg-elevated)] px-3 py-2 text-sm text-[var(--ink)] outline-none focus:border-[var(--accent)]"
@@ -126,7 +138,6 @@ export function RangeFilter({
           <span className="text-[var(--ink-muted)]">To</span>
           <input
             type="date"
-            min={ANALYTICS_FLOOR_DATE}
             value={customTo}
             onChange={(e) => setCustomTo(e.target.value)}
             className="block rounded-md border border-[var(--line)] bg-[var(--bg-elevated)] px-3 py-2 text-sm text-[var(--ink)] outline-none focus:border-[var(--accent)]"

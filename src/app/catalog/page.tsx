@@ -19,9 +19,15 @@ export default async function CatalogPage() {
         </h1>
         <p className="max-w-2xl text-sm leading-relaxed text-[var(--ink-muted)]">
           Gyms come from explicit location lines only. Variants (MAG, station #, cable setups) tag blocks so progress
-          stays like-for-like — weights are never rescaled across variants.
+          stays like-for-like — weights are never rescaled across variants. New sessions can add setups at{" "}
+          <a href="/workouts/new" className="text-[var(--accent)] hover:underline">
+            /workouts/new
+          </a>
+          .
         </p>
-        <p className="font-mono text-[11px] text-[var(--ink-muted)]">npm run catalog:apply</p>
+        <p className="font-mono text-[11px] text-[var(--ink-muted)]">
+          npm run catalog:apply · npm run catalog:regroup
+        </p>
       </div>
 
       {!result.ok ? (

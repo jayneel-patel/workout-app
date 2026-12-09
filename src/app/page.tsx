@@ -16,32 +16,45 @@ export default async function HomePage() {
           Workout
         </h1>
         <p className="max-w-lg text-base leading-relaxed text-[var(--ink-muted)]">
-          History from your notes, ready for the gym. Local Docker today; Vercel + Supabase when you deploy.
+          Notes imported, catalog cleaned, progress charted (defaults to 2025+). Start a live session from a template
+          with first-set suggestions, or filter setups on analytics.
         </p>
         <div className="flex flex-wrap gap-3 pt-2">
           <Link
-            href="/analytics"
+            href="/session"
             className="inline-flex items-center rounded-md bg-[var(--accent)] px-4 py-2.5 text-sm font-medium text-white shadow-[var(--shadow)] transition hover:bg-[var(--accent-deep)]"
           >
+            Session
+          </Link>
+          <Link
+            href="/analytics"
+            className="inline-flex items-center rounded-md border border-[var(--line)] bg-[var(--bg-elevated)] px-4 py-2.5 text-sm font-medium text-[var(--ink)] transition hover:border-[var(--accent)]"
+          >
             Analytics
+          </Link>
+          <Link
+            href="/templates"
+            className="inline-flex items-center rounded-md border border-[var(--line)] bg-[var(--bg-elevated)] px-4 py-2.5 text-sm font-medium text-[var(--ink)] transition hover:border-[var(--accent)]"
+          >
+            Templates
+          </Link>
+          <Link
+            href="/workouts/new"
+            className="inline-flex items-center rounded-md border border-[var(--line)] bg-[var(--bg-elevated)] px-4 py-2.5 text-sm font-medium text-[var(--ink)] transition hover:border-[var(--accent)]"
+          >
+            New workout
           </Link>
           <Link
             href="/workouts"
             className="inline-flex items-center rounded-md border border-[var(--line)] bg-[var(--bg-elevated)] px-4 py-2.5 text-sm font-medium text-[var(--ink)] transition hover:border-[var(--accent)]"
           >
-            Browse workouts
+            History
           </Link>
           <Link
             href="/exercises"
             className="inline-flex items-center rounded-md border border-[var(--line)] bg-[var(--bg-elevated)] px-4 py-2.5 text-sm font-medium text-[var(--ink)] transition hover:border-[var(--accent)]"
           >
-            Exercise aliases
-          </Link>
-          <Link
-            href="/catalog"
-            className="inline-flex items-center rounded-md border border-[var(--line)] bg-[var(--bg-elevated)] px-4 py-2.5 text-sm font-medium text-[var(--ink)] transition hover:border-[var(--accent)]"
-          >
-            Gyms & variants
+            Exercises
           </Link>
         </div>
       </section>

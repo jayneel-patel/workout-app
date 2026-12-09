@@ -47,11 +47,26 @@ Legend: [x] done · [~] in progress · [ ] todo · [?] waiting on user
 - [x] Volume / frequency dashboards (weekly volume chart + top exercises by volume)
 - [x] All-variants labelled compare view (`?allVariants=1` — not like-for-like)
 - [x] Muscle-group classification from workout titles + exercise names (`catalog:classify-muscles`)
-- [x] Muscle filters on analytics; charts/PRs floored at **2025-01-01** (pre-2025 kept for migration practice only)
+- [x] Muscle filters on analytics; charts/PRs **default** floor **2025-01-01** (pre-2025 kept; soft opt-in via All history / custom from)
 - [x] Date-keyed workout URLs (`/workouts/YYYY-MM-DD`) + exercise slugs
 - [x] Base movement + setup attributes (`catalog:regroup`: implement/angle/attachment on variants; graph filters)
-- [x] Technique-distinct curls kept separate (Hammer / Preacher / Bayesian / …); equipment on variants
 - [x] Manual create-workout path with variant picker / new-setup upsert (`/workouts/new`, `POST /api/workouts`)
+- [x] Analytics revamp: movement-level featured charts, browse list, exercise summary + recent sessions, chart metric toggle, grip filter
+- [x] Curl techniques as **Curl variants** (hammer/preacher/bayesian/…); **Leg Curl** = hamstrings, separate; **Upright Row** → Row · Upright
+- [x] Variant edit UI (`/exercises/[slug]/variants`, `PATCH .../variants/[id]`)
+- [x] ~29 active exercises post-regroup (validated as reasonable); handoff in `docs/PROGRESS.md`
+- [x] Badge pre-2025-only rows on `/exercises`
+- [x] Soft analytics floor (All history + unconstrained custom from); archive Isometric Leg Hold
 
-## Phase 3–7
-Not started (see master spec + `docs/ROADMAP_BACKBURNER.md`).
+## Phase 3 — Live / planned sessions
+- [x] Migration `010`: templates + template exercises; `planned`/`skipped` status; `template` source; `workouts.template_id`
+- [x] Template CRUD UI (`/templates`, `/templates/new`, `/templates/[id]`) + APIs
+- [x] Session hub + runner (`/session`, `/session/[id]`): start from template, log sets, complete
+- [x] First-set suggestions from recent like-for-like (fallback any setup)
+- [ ] Template/session variant picker at start time
+- [ ] Future-dated `planned` workouts + skip flow
+- [ ] Later-set autofill from first-set performance (see backburner)
+- [ ] Seed personal push/pull templates from recent history
+
+## Phase 4–7
+Not started (rotations, feedback/goals, nutrition — see `docs/ROADMAP_BACKBURNER.md` + data dictionary). Resume via **`docs/PROGRESS.md`**.

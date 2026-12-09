@@ -4,7 +4,7 @@ import { detectMilestones } from "./milestones";
 import { detectPlateaus } from "./plateaus";
 import type { DateRange } from "./range";
 import { currentRecords, detectPersonalRecords } from "./records";
-import { buildProgressSeries, topExercisesBySessions } from "./series";
+import { buildProgressSeries, topMovementsBySessions } from "./series";
 import type { Milestone, PersonalRecord, PlateauFlag, SeriesPoint, StrengthPoint } from "./types";
 import {
   buildExerciseFrequency,
@@ -23,7 +23,7 @@ export interface AnalyticsDashboard {
   currentPrs: PersonalRecord[];
   recentMilestones: Milestone[];
   plateaus: PlateauFlag[];
-  topExercises: { exerciseId: string; exerciseName: string; name: string; sessions: number; key: string }[];
+  topMovements: { exerciseId: string; exerciseName: string; sessions: number; setups: number }[];
   featuredSeries: {
     name: string;
     exerciseId: string;
@@ -35,12 +35,22 @@ export interface AnalyticsDashboard {
   frequency: FrequencyRow[];
 }
 
-function parseKey(key: string): { exerciseId: string; variantId: string | null } {
-  const [exerciseId, variantPart] = key.split("::");
-  return {
-    exerciseId: exerciseId!,
-    variantId: !variantPart || variantPart === "default" ? null : variantPart,
-  };
+export interface ExerciseSessionSummary {
+  date: string;
+  bestWeight: number | null;
+  bestE1rm: number | null;
+  volume: number | null;
+  setups: string[];
+  setCount: number;
+}
+
+export interface ExerciseAnalyticsSummary {
+  sessions: number;
+  sets: number;
+  totalVolume: number;
+  bestWeight: number | null;
+  bestE1rm: number | null;
+  weightUnit: string | null;
 }
 
 function sessionCount(points: StrengthPoint[]): number {
@@ -51,6 +61,68 @@ function totalVolume(points: StrengthPoint[]): number {
   let n = 0;
   for (const p of points) if (p.volume != null) n += p.volume;
   return Math.round(n);
+}
+
+function summarizeExercise(points: StrengthPoint[]): ExerciseAnalyticsSummary {
+  let bestWeight: number | null = null;
+  let bestE1rm: number | null = null;
+  let weightUnit: string | null = null;
+  for (const p of points) {
+    if (p.weight != null && (bestWeight == null || p.weight > bestWeight)) {
+      bestWeight = p.weight;
+      weightUnit = p.weightUnit === "lb" || p.weightUnit === "kg" ? p.weightUnit : weightUnit;
+    }
+    if (p.e1rmEstimated != null && (bestE1rm == null || p.e1rmEstimated > bestE1rm)) {
+      bestE1rm = Math.round(p.e1rmEstimated * 10) / 10;
+      weightUnit = p.weightUnit === "lb" || p.weightUnit === "kg" ? p.weightUnit : weightUnit;
+    }
+  }
+  return {
+    sessions: sessionCount(points),
+    sets: points.length,
+    totalVolume: totalVolume(points),
+    bestWeight,
+    bestE1rm,
+    weightUnit,
+  };
+}
+
+function recentSessions(points: StrengthPoint[], limit = 10): ExerciseSessionSummary[] {
+  const byDate = new Map<string, StrengthPoint[]>();
+  for (const p of points) {
+    const list = byDate.get(p.performedOn) ?? [];
+    list.push(p);
+    byDate.set(p.performedOn, list);
+  }
+  return [...byDate.entries()]
+    .sort(([a], [b]) => b.localeCompare(a))
+    .slice(0, limit)
+    .map(([date, rows]) => {
+      let bestWeight: number | null = null;
+      let bestE1rm: number | null = null;
+      let volume = 0;
+      let hasVol = false;
+      const setups = new Set<string>();
+      for (const r of rows) {
+        if (r.weight != null && (bestWeight == null || r.weight > bestWeight)) bestWeight = r.weight;
+        if (r.e1rmEstimated != null && (bestE1rm == null || r.e1rmEstimated > bestE1rm)) {
+          bestE1rm = Math.round(r.e1rmEstimated * 10) / 10;
+        }
+        if (r.volume != null) {
+          volume += r.volume;
+          hasVol = true;
+        }
+        if (r.variantName) setups.add(r.variantName);
+      }
+      return {
+        date,
+        bestWeight,
+        bestE1rm,
+        volume: hasVol ? Math.round(volume) : null,
+        setups: [...setups],
+        setCount: rows.length,
+      };
+    });
 }
 
 export async function getAnalyticsDashboard(
@@ -64,7 +136,6 @@ export async function getAnalyticsDashboard(
     attachment?: string;
   } = {},
 ): Promise<AnalyticsDashboard> {
-  // Analytics history is floored at 2025-01-01; window further narrows charts.
   const allPoints = await loadStrengthPoints(client, userId, {
     until: range.to,
     muscleGroup: opts.muscleGroup,
@@ -84,18 +155,15 @@ export async function getAnalyticsDashboard(
     .filter((m) => m.achievedOn >= range.from)
     .slice(0, 30);
   const plateaus = detectPlateaus(allPoints, { asOf: range.to }).slice(0, 25);
-  const topExercises = topExercisesBySessions(windowPoints, 8);
+  const topMovements = topMovementsBySessions(windowPoints, 16);
 
-  const featuredSeries = topExercises.slice(0, 4).map((t) => {
-    const { exerciseId, variantId } = parseKey(t.key);
-    return {
-      name: t.name,
-      exerciseId,
-      exerciseName: t.exerciseName,
-      variantId,
-      series: sparsifySeriesForChart(buildProgressSeries(windowPoints, exerciseId, variantId)),
-    };
-  });
+  const featuredSeries = topMovements.slice(0, 4).map((t) => ({
+    name: t.exerciseName,
+    exerciseId: t.exerciseId,
+    exerciseName: t.exerciseName,
+    variantId: null as string | null,
+    series: sparsifySeriesForChart(buildProgressSeries(windowPoints, t.exerciseId, undefined)),
+  }));
 
   return {
     range,
@@ -105,7 +173,7 @@ export async function getAnalyticsDashboard(
     currentPrs,
     recentMilestones,
     plateaus,
-    topExercises,
+    topMovements,
     featuredSeries,
     weekly: buildWeeklyVolume(windowPoints),
     frequency: buildExerciseFrequency(windowPoints, 12),
@@ -124,17 +192,19 @@ export async function getExerciseAnalytics(
     implement?: string;
     angle?: string;
     attachment?: string;
+    grip?: string;
   },
 ): Promise<{
   series: SeriesPoint[];
-  /** When allVariants: one series per variant, labelled not comparable */
   variantSeries: { label: string; variantId: string | null; series: SeriesPoint[] }[];
   records: PersonalRecord[];
   plateaus: PlateauFlag[];
   milestones: Milestone[];
   weekly: WeekBucket[];
   allVariants: boolean;
-  setupOptions: { implements: string[]; angles: string[]; attachments: string[] };
+  summary: ExerciseAnalyticsSummary;
+  recentSessions: ExerciseSessionSummary[];
+  setupOptions: { implements: string[]; angles: string[]; attachments: string[]; grips: string[] };
 }> {
   const points = await loadStrengthPoints(client, userId, {
     exerciseId,
@@ -143,11 +213,11 @@ export async function getExerciseAnalytics(
     implement: opts.implement,
     angle: opts.angle,
     attachment: opts.attachment,
+    grip: opts.grip,
   });
   const windowed = filterPointsByRange(points, opts.range.from, opts.range.to);
   const allVariants = !!opts.allVariants;
 
-  // When a specific variant UUID is passed, lock to it; otherwise attribute filters already applied
   const scoped =
     !allVariants && variantId
       ? windowed.filter((p) => (p.variantId ?? null) === variantId)
@@ -165,17 +235,20 @@ export async function getExerciseAnalytics(
         keys.set(p.variantId, p.variantName ?? "Default");
       }
     }
-    variantSeries = [...keys.entries()].map(([vid, label]) => ({
-      label,
-      variantId: vid,
-      series: buildProgressSeries(windowed, exerciseId, vid),
-    }));
+    variantSeries = [...keys.entries()]
+      .map(([vid, label]) => ({
+        label,
+        variantId: vid,
+        series: buildProgressSeries(windowed, exerciseId, vid),
+      }))
+      .sort((a, b) => a.label.localeCompare(b.label));
   }
 
   const setupOptions = {
     implements: [...new Set(points.map((p) => p.implement).filter(Boolean) as string[])].sort(),
     angles: [...new Set(points.map((p) => p.angle ?? "flat"))].sort(),
     attachments: [...new Set(points.map((p) => p.attachment).filter(Boolean) as string[])].sort(),
+    grips: [...new Set(points.map((p) => p.grip).filter(Boolean) as string[])].sort(),
   };
 
   return {
@@ -193,6 +266,8 @@ export async function getExerciseAnalytics(
     milestones,
     weekly: buildWeeklyVolume(scoped),
     allVariants,
+    summary: summarizeExercise(scoped),
+    recentSessions: recentSessions(scoped, 12),
     setupOptions,
   };
 }

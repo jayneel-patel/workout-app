@@ -2,35 +2,40 @@
 
 import { useRouter } from "next/navigation";
 
-/** Attribute chips for implement / angle / attachment on an exercise page. */
+/** Attribute chips for implement / angle / attachment / grip on an exercise page. */
 export function SetupFilter({
   basePath,
   implement,
   angle,
   attachment,
+  grip,
   implements: implementOpts,
   angles,
   attachments,
+  grips = [],
 }: {
   basePath: string;
   implement?: string;
   angle?: string;
   attachment?: string;
+  grip?: string;
   implements: string[];
   angles: string[];
   attachments: string[];
+  grips?: string[];
 }) {
   const router = useRouter();
 
-  function go(patch: { implement?: string; angle?: string; attachment?: string }) {
+  function go(patch: { implement?: string; angle?: string; attachment?: string; grip?: string }) {
     const path = basePath.split("?")[0]!;
     const qs = new URLSearchParams(basePath.includes("?") ? basePath.split("?")[1] : "");
     const next = {
       implement: patch.implement ?? implement,
       angle: patch.angle ?? angle,
       attachment: patch.attachment ?? attachment,
+      grip: patch.grip ?? grip,
     };
-    for (const key of ["implement", "angle", "attachment"] as const) {
+    for (const key of ["implement", "angle", "attachment", "grip"] as const) {
       qs.delete(key);
       const val = next[key];
       if (val && val !== "all") qs.set(key, val);
@@ -63,48 +68,51 @@ export function SetupFilter({
     );
   }
 
-  return (
-    <div className="space-y-3">
+  function Row({
+    title,
+    value,
+    options,
+    onAll,
+    onPick,
+  }: {
+    title: string;
+    value?: string;
+    options: string[];
+    onAll: () => void;
+    onPick: (v: string) => void;
+  }) {
+    if (options.length === 0) return null;
+    return (
       <div className="space-y-1.5">
-        <p className="text-xs uppercase tracking-[0.14em] text-[var(--ink-muted)]">Implement</p>
+        <p className="text-xs uppercase tracking-[0.14em] text-[var(--ink-muted)]">{title}</p>
         <div className="flex flex-wrap gap-2">
-          <Chip active={!implement || implement === "all"} label="All" onClick={() => go({ implement: "all" })} />
-          {implementOpts.map((v) => (
-            <Chip key={v} active={implement === v} label={v.replace(/_/g, " ")} onClick={() => go({ implement: v })} />
+          <Chip active={!value || value === "all"} label="All" onClick={onAll} />
+          {options.map((v) => (
+            <Chip key={v} active={value === v} label={v.replace(/_/g, " ")} onClick={() => onPick(v)} />
           ))}
         </div>
       </div>
-      {angles.length > 0 ? (
-        <div className="space-y-1.5">
-          <p className="text-xs uppercase tracking-[0.14em] text-[var(--ink-muted)]">Angle</p>
-          <div className="flex flex-wrap gap-2">
-            <Chip active={!angle || angle === "all"} label="All" onClick={() => go({ angle: "all" })} />
-            {angles.map((v) => (
-              <Chip key={v} active={angle === v} label={v} onClick={() => go({ angle: v })} />
-            ))}
-          </div>
-        </div>
-      ) : null}
-      {attachments.length > 0 ? (
-        <div className="space-y-1.5">
-          <p className="text-xs uppercase tracking-[0.14em] text-[var(--ink-muted)]">Attachment</p>
-          <div className="flex flex-wrap gap-2">
-            <Chip
-              active={!attachment || attachment === "all"}
-              label="All"
-              onClick={() => go({ attachment: "all" })}
-            />
-            {attachments.map((v) => (
-              <Chip
-                key={v}
-                active={attachment === v}
-                label={v}
-                onClick={() => go({ attachment: v })}
-              />
-            ))}
-          </div>
-        </div>
-      ) : null}
+    );
+  }
+
+  return (
+    <div className="space-y-3">
+      <Row
+        title="Implement"
+        value={implement}
+        options={implementOpts}
+        onAll={() => go({ implement: "all" })}
+        onPick={(v) => go({ implement: v })}
+      />
+      <Row title="Angle" value={angle} options={angles} onAll={() => go({ angle: "all" })} onPick={(v) => go({ angle: v })} />
+      <Row
+        title="Attachment"
+        value={attachment}
+        options={attachments}
+        onAll={() => go({ attachment: "all" })}
+        onPick={(v) => go({ attachment: v })}
+      />
+      <Row title="Grip" value={grip} options={grips} onAll={() => go({ grip: "all" })} onPick={(v) => go({ grip: v })} />
     </div>
   );
 }

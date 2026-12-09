@@ -19,12 +19,13 @@ Captured Dec 7 2026. Do **not** implement until the matching phase. Keep history
 - Integrations: **MyFitnessPal**, Apple Health / Health app
 
 ### Live session UX (≈ Phase 3–5)
+- [~] Templates + session runner + first-set suggestions (Phase 3 kickoff — see `PROGRESS.md`)
 - Kanban-style board: pull a workout into “daily workout”
 - Auto-populate / adjust later sets from the first set’s weight × reps (prediction / autofill)
-- “What should I do today?” driven by rotation + recent performance
+- “What should I do today?” driven by rotation + recent performance (Phase 4 rotations)
 
 ## Rules while these stay parked
 
 1. Do not add nutrition tables or TDEE logic until Phase 6.
-2. Do not build recommendation/autofill algorithms until Phase 1 data is committed and signed off.
+2. Later-set autofill / rotation recommendations wait until Phase 3 deepen / Phase 4 (first-set suggest is live).
 3. Import adapters stay pluggable (`notes_text` now; `myfitnesspal_csv` / `apple_health_xml` later) so other users can onboard with their own history formats.

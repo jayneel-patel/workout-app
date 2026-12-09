@@ -1,0 +1,256 @@
+import type pg from "pg";
+import { getTemplate } from "../templates/templates";
+import { workoutPath } from "../workouts/paths";
+import { suggestFirstSet } from "./suggestions";
+
+export interface StartSessionResult {
+  workoutId: string;
+  performedOn: string;
+  sessionOrdinal: number;
+  path: string;
+  sessionPath: string;
+  templateId: string;
+  templateName: string;
+  exercises: {
+    workoutExerciseId: string;
+    exerciseId: string;
+    exerciseName: string;
+    variantId: string | null;
+    variantName: string | null;
+    defaultSets: number | null;
+    targetRepsMin: number | null;
+    targetRepsMax: number | null;
+    suggestion: Awaited<ReturnType<typeof suggestFirstSet>>;
+  }[];
+}
+
+/**
+ * Instantiate a template as an in-progress workout for `performedOn`.
+ * Blocks are created empty; first-set suggestions come from recent history.
+ */
+export async function startSessionFromTemplate(
+  client: pg.PoolClient,
+  userId: string,
+  opts: { templateId: string; performedOn: string; title?: string },
+): Promise<StartSessionResult> {
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(opts.performedOn)) {
+    throw new Error("performedOn must be YYYY-MM-DD");
+  }
+
+  const template = await getTemplate(client, userId, opts.templateId);
+  if (!template) throw new Error("Template not found");
+  if (!template.exercises.length) throw new Error("Template has no exercises");
+
+  const { rows: ordinalRows } = await client.query<{ next: string }>(
+    `SELECT coalesce(max(session_ordinal), 0) + 1 AS next
+     FROM workouts WHERE user_id = $1::uuid AND performed_on = $2::date`,
+    [userId, opts.performedOn],
+  );
+  const sessionOrdinal = Number(ordinalRows[0]!.next);
+
+  const { rows: workoutRows } = await client.query<{ id: string }>(
+    `INSERT INTO workouts (
+       user_id, performed_on, session_ordinal, date_certainty, original_date_text,
+       title_raw, status, source, review_state, template_id, counts_toward_rotation
+     ) VALUES (
+       $1::uuid, $2::date, $3, 'explicit_year', $2,
+       $4, 'in_progress', 'template', 'auto_accepted', $5::uuid, true
+     )
+     RETURNING id::text`,
+    [
+      userId,
+      opts.performedOn,
+      sessionOrdinal,
+      opts.title ?? template.name,
+      template.id,
+    ],
+  );
+  const workoutId = workoutRows[0]!.id;
+
+  const out: StartSessionResult["exercises"] = [];
+  for (const block of template.exercises) {
+    const { rows: weRows } = await client.query<{ id: string }>(
+      `INSERT INTO workout_exercises (
+         workout_id, exercise_id, variant_id, exercise_order, original_label,
+         qualifiers, resolution, notes
+       ) VALUES (
+         $1::uuid, $2::uuid, $3::uuid, $4, $5,
+         '{}', 'user_created', $6
+       )
+       RETURNING id::text`,
+      [
+        workoutId,
+        block.exerciseId,
+        block.variantId,
+        block.position,
+        block.variantName ? `${block.exerciseName} · ${block.variantName}` : block.exerciseName,
+        block.notes,
+      ],
+    );
+
+    const suggestion = await suggestFirstSet(client, userId, {
+      exerciseId: block.exerciseId,
+      variantId: block.variantId,
+    });
+
+    out.push({
+      workoutExerciseId: weRows[0]!.id,
+      exerciseId: block.exerciseId,
+      exerciseName: block.exerciseName,
+      variantId: block.variantId,
+      variantName: block.variantName,
+      defaultSets: block.defaultSets,
+      targetRepsMin: block.targetRepsMin,
+      targetRepsMax: block.targetRepsMax,
+      suggestion,
+    });
+  }
+
+  return {
+    workoutId,
+    performedOn: opts.performedOn,
+    sessionOrdinal,
+    path: workoutPath(opts.performedOn, sessionOrdinal),
+    sessionPath: `/session/${workoutId}`,
+    templateId: template.id,
+    templateName: template.name,
+    exercises: out,
+  };
+}
+
+export async function completeSession(
+  client: pg.PoolClient,
+  userId: string,
+  workoutId: string,
+  status: "completed_as_prescribed" | "modified" = "completed_as_prescribed",
+): Promise<boolean> {
+  const { rowCount } = await client.query(
+    `UPDATE workouts
+     SET status = $3::workout_status, updated_at = now()
+     WHERE id = $1::uuid AND user_id = $2::uuid
+       AND status IN ('in_progress', 'planned')`,
+    [workoutId, userId, status],
+  );
+  return (rowCount ?? 0) > 0;
+}
+
+export async function getActiveSession(
+  client: pg.PoolClient,
+  userId: string,
+  workoutId: string,
+): Promise<{
+  workoutId: string;
+  performedOn: string;
+  status: string;
+  title: string | null;
+  templateId: string | null;
+  templateName: string | null;
+  sessionOrdinal: number;
+  exercises: {
+    workoutExerciseId: string;
+    exerciseId: string;
+    exerciseName: string;
+    variantId: string | null;
+    variantName: string | null;
+    order: number;
+    sets: {
+      id: string;
+      setNumber: number;
+      weight: number | null;
+      reps: number | null;
+      weightUnit: string;
+      weightKind: string;
+    }[];
+    suggestion: Awaited<ReturnType<typeof suggestFirstSet>>;
+  }[];
+} | null> {
+  const { rows } = await client.query<{
+    id: string;
+    performed_on: string;
+    status: string;
+    title_raw: string | null;
+    template_id: string | null;
+    template_name: string | null;
+    session_ordinal: number;
+  }>(
+    `SELECT w.id::text, w.performed_on::text, w.status::text, w.title_raw,
+            w.template_id::text, t.name AS template_name, w.session_ordinal
+     FROM workouts w
+     LEFT JOIN workout_templates t ON t.id = w.template_id
+     WHERE w.id = $1::uuid AND w.user_id = $2::uuid`,
+    [workoutId, userId],
+  );
+  const head = rows[0];
+  if (!head) return null;
+
+  const { rows: blocks } = await client.query<{
+    id: string;
+    exercise_id: string;
+    exercise_name: string;
+    variant_id: string | null;
+    variant_name: string | null;
+    exercise_order: number;
+  }>(
+    `SELECT we.id::text, we.exercise_id::text, e.canonical_name AS exercise_name,
+            we.variant_id::text, v.name AS variant_name, we.exercise_order
+     FROM workout_exercises we
+     JOIN exercises e ON e.id = we.exercise_id
+     LEFT JOIN exercise_variants v ON v.id = we.variant_id
+     WHERE we.workout_id = $1::uuid
+     ORDER BY we.exercise_order`,
+    [workoutId],
+  );
+
+  const exercises = [];
+  for (const b of blocks) {
+    const { rows: sets } = await client.query<{
+      id: string;
+      set_number: number;
+      weight_logged: string | null;
+      reps: string | null;
+      weight_unit: string;
+      weight_kind: string;
+    }>(
+      `SELECT id::text, set_number, weight_logged::text, reps::text,
+              weight_unit::text, weight_kind::text
+       FROM workout_sets
+       WHERE workout_exercise_id = $1::uuid AND segment_index = 1
+       ORDER BY set_number`,
+      [b.id],
+    );
+
+    const suggestion = await suggestFirstSet(client, userId, {
+      exerciseId: b.exercise_id,
+      variantId: b.variant_id,
+    });
+
+    exercises.push({
+      workoutExerciseId: b.id,
+      exerciseId: b.exercise_id,
+      exerciseName: b.exercise_name,
+      variantId: b.variant_id,
+      variantName: b.variant_name,
+      order: b.exercise_order,
+      sets: sets.map((s) => ({
+        id: s.id,
+        setNumber: s.set_number,
+        weight: s.weight_logged != null ? Number(s.weight_logged) : null,
+        reps: s.reps != null ? Number(s.reps) : null,
+        weightUnit: s.weight_unit,
+        weightKind: s.weight_kind,
+      })),
+      suggestion,
+    });
+  }
+
+  return {
+    workoutId: head.id,
+    performedOn: head.performed_on,
+    status: head.status,
+    title: head.title_raw,
+    templateId: head.template_id,
+    templateName: head.template_name,
+    sessionOrdinal: head.session_ordinal,
+    exercises,
+  };
+}

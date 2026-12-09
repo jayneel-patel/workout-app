@@ -50,9 +50,9 @@ const BASE_ALIASES: { re: RegExp; base: string }[] = [
     base: "Tricep Pushdown",
   },
   { re: /\b(lat\s*pulldown|lat\s*pull\s*down|front\s*pulldown)\b/, base: "Lat Pulldown" },
-  { re: /\b(upright\s*rows?)\b/, base: "Upright Row" },
+  // Upright row is a Row setup (attachment Upright), not a separate movement
   {
-    re: /\b(chest\s*supported\s*rows?|iso\s*lateral\s*rows?|seated\s*lower\s*rows?|lower\s*rows?|low\s*rows?|cable\s*rows?|seated\s*rows?|barbell\s*rows?|rows?)\b/,
+    re: /\b(upright\s*rows?|chest\s*supported\s*rows?|iso\s*lateral\s*rows?|seated\s*lower\s*rows?|lower\s*rows?|low\s*rows?|cable\s*rows?|seated\s*rows?|barbell\s*rows?|rows?)\b/,
     base: "Row",
   },
   { re: /\b(bench\s*press|chest\s*press|bench)\b/, base: "Bench Press" },
@@ -62,48 +62,47 @@ const BASE_ALIASES: { re: RegExp; base: string }[] = [
   { re: /\b(rear\s*delt\s*flys?|rear\s*delts?)\b/, base: "Rear Delt Fly" },
   { re: /\b(high\s*to\s*low\s*flys?|high\s*low\s*flys?)\b/, base: "Chest Fly" },
   { re: /\b(chest\s*flys?|pec\s*deck|pec\s*flys?|flys?)\b/, base: "Chest Fly" },
+  { re: /\b(low\s*to\s*high)\b/, base: "Chest Fly" },
+  { re: /\b(incline\s+)?chest(\s+machine)?\b/, base: "Bench Press" },
   { re: /\b(skull\s*crushers?|lying\s*tricep\s*extension)\b/, base: "Skull Crusher" },
   { re: /\b(overhead.*extension|tricep\s*overhead|overhead\s*tricep|tricep\s*extension)\b/, base: "Overhead Tricep Extension" },
   { re: /\b(tricep\s*dips?|dips?)\b/, base: "Dips" },
   // Bare tricep / pulldown after specific tricep rules
   { re: /\btriceps?\b/, base: "Tricep Pushdown" },
   { re: /\bpulldown\b|\blat\s*pulldoen\b|\blat\s*pullback/, base: "Lat Pulldown" },
-  // Curl techniques stay separate exercises (not variants of a mega-Curl)
+  // Leg curl stays separate (hamstrings). Other curl techniques → Curl + variant attrs.
   { re: /\b(leg\s*curls?|seated\s*leg\s*curls?|hamstring)\b/, base: "Leg Curl" },
-  { re: /\bpreacher(\s*curls?)?\b/, base: "Preacher Curl" },
-  { re: /\bhammer(\s*curls?)?\b/, base: "Hammer Curl" },
-  { re: /\bconcentration\s*curls?\b/, base: "Concentration Curl" },
-  { re: /\b(spider|spiderman)\s*curls?\b/, base: "Spider Curl" },
-  { re: /\bbayesian(\s*.*curl)?\b/, base: "Bayesian Curl" },
+  { re: /\bpreacher(\s*curls?)?\b/, base: "Curl" },
+  { re: /\bhammer(\s*curls?)?\b/, base: "Curl" },
+  { re: /\bconcentration\s*curls?\b/, base: "Curl" },
+  { re: /\b(spider|spiderman)\s*curls?\b/, base: "Curl" },
+  { re: /\bbayesian(\s*.*curl)?\b/, base: "Curl" },
   { re: /\b(10[\s-]*9[\s-]*8|21[\s-]*7)/, base: "Curl" },
   { re: /\b(bicep\s*)?curls?\b/, base: "Curl" },
   { re: /\bbiceps?\b/, base: "Curl" },
   { re: /\b(leg\s*press)\b/, base: "Leg Press" },
-  { re: /\b(leg\s*extension)\b/, base: "Leg Extension" },
-  { re: /\b(lat\s*pullovers?|pullovers?)\b/, base: "Pullover" },
   { re: /\b(back\s*extension|hyperextension)\b/, base: "Back Extension" },
+  { re: /\b(leg\s*extensions?)\b/, base: "Leg Extension" },
+  { re: /\bextensions?\b/, base: "Leg Extension" },
+  { re: /\b(lat\s*pullovers?|pullovers?)\b/, base: "Pullover" },
   {
     re: /\b(ab\s*crunch|ab\s*push|abdominal|abs|cable\s*ab|crunch|sit\s*ups?|oblique|knee\s*crunches?|leg\s*raises?|knee\s*raises?)\b/,
     base: "Ab Crunch",
   },
   { re: /\b(jm\s*press)\b/, base: "JM Press" },
   { re: /\b(arnold\s*press)\b/, base: "Arnold Press" },
+  { re: /\b(squeeze\s*press)\b/, base: "Squeeze Press" },
   { re: /\b(calf\s*raises?|calves|calf)\b/, base: "Calf Raise" },
   { re: /\b(shrugs?)\b/, base: "Shrug" },
-  { re: /\b(low\s*to\s*high)\b/, base: "Chest Fly" },
+  { re: /\bforearms?\b/, base: "Forearm Curl" },
   { re: /\btreadmill\b/, base: "Treadmill" },
   { re: /\bcardio\b/, base: "Cardio" },
   { re: /\bpull\s*ups?\b/, base: "Pull Up" },
+  { re: /\bdeadhang\b/, base: "Deadhang" },
 ];
 
-/** Technique encoded in the base name — omit from variant labels / redundant attrs. */
-const TECHNIQUE_BASES: Record<string, { grip?: string; attachment?: string }> = {
-  "Hammer Curl": { grip: "hammer" },
-  "Preacher Curl": { attachment: "Preacher" },
-  "Bayesian Curl": {},
-  "Concentration Curl": {},
-  "Spider Curl": {},
-};
+/** When technique was its own exercise name, strip redundant label parts. Unused for Curl mega-base. */
+const TECHNIQUE_BASES: Record<string, { grip?: string; attachment?: string }> = {};
 
 function titleCase(s: string): string {
   return s
@@ -178,7 +177,7 @@ function extractImplement(name: string): { implement: Implement; rest: string } 
   const rules: { re: RegExp; impl: Implement }[] = [
     { re: /\bsmith\b/i, impl: "smith" },
     { re: /\bplate[\s-]?loaded|\bplate\s+machine|\bplate\b/i, impl: "plate_loaded" },
-    { re: /\bdumbbells?|\bdumbells?|\bdb\b/i, impl: "dumbbell" },
+    { re: /\bdumbbells?|\bdumbells?|\bdumbbels?|\bdb\b/i, impl: "dumbbell" },
     { re: /\bcables?\b/i, impl: "cable" },
     { re: /\bez\b/i, impl: "ez_bar" },
     { re: /\bmachine\b/i, impl: "machine" },
@@ -260,29 +259,54 @@ function extractUnilateral(name: string): { unilateral: boolean; rest: string } 
   return { unilateral, rest };
 }
 
+function softHay(original: string): string {
+  const norm = normalizeAlias(original);
+  if (norm) return norm;
+  // normalizeAlias strips paren-only names like "(cardio — unnamed)" to ""
+  return original
+    .toLowerCase()
+    .replace(/[()]/g, " ")
+    .replace(/[-–—]/g, " ")
+    .replace(/[^\p{L}\p{N}\s]+/gu, " ")
+    .replace(/\s+/g, " ")
+    .trim();
+}
+
 function resolveBaseName(original: string, stripped: string): string {
-  // Drop ladder/protocol prefixes so "10-9-8 EZ Curl" still resolves as Curl
-  const hay = normalizeAlias(original).replace(/^\d+(\s*\d+)+\s*/, "").trim();
+  const hay = softHay(original);
   for (const { re, base } of BASE_ALIASES) {
-    if (re.test(hay) || re.test(normalizeAlias(original))) return base;
+    if (re.test(hay)) return base;
   }
+
+  // Protocol / ladder notes that are really curls (Seated 15 x 15, Slow 15 Fast 15, …)
+  if (
+    /\b(slow\s*\d+\s*fast\s*\d+|alternating(\s*through)?)\b/i.test(original) ||
+    (/\b(\d+\s*x\s*\d+|\d+s)\b/i.test(original) &&
+      /\b(dumbbell|dumbell|dumbbel|seated|curl|bicep)\b/i.test(original))
+  ) {
+    return "Curl";
+  }
+
   const cleaned = stripped
     .replace(/\([^)]*\)/g, " ")
     .replace(/[^a-zA-Z0-9\s]/g, " ")
     .replace(/\s+/g, " ")
     .trim();
   const cleanedNorm = normalizeAlias(cleaned);
-  // Attribute-only leftovers (Incline Smith, bare Press) → Bench Press
+  // Attribute-only leftovers (Incline Smith, bare Press, Incline Dumbbel) → Bench Press
   if (
     !cleanedNorm ||
-    /^(press|machine press|iso lateral press)$/.test(cleanedNorm) ||
-    /^(incline|decline|flat)?\s*(smith|barbell|dumbbell|machine)?$/.test(cleanedNorm)
+    /^(press|machine press|iso lateral press|chest)$/.test(cleanedNorm) ||
+    /^(incline|decline|flat)?\s*(smith|barbell|dumbbell|dumbbel|dumbell|machine)?$/.test(cleanedNorm)
   ) {
-    if (/\b(smith|bench|press|incline|decline|flat|barbell|dumbbell)\b/i.test(original)) {
+    if (/\b(smith|bench|press|chest|incline|decline|flat|barbell|dumbbell|dumbbel|dumbell)\b/i.test(original)) {
       return "Bench Press";
     }
   }
-  if (!cleaned) return titleCase(original.trim()) || "Unknown";
+  if (!cleaned) {
+    if (/\bcardio\b/i.test(original)) return "Cardio";
+    return titleCase(softHay(original) || original.trim()) || "Unknown";
+  }
   if (/shoulder/.test(cleanedNorm)) return "Shoulder Press";
 
   const words = cleaned.split(/\s+/).filter(Boolean);
@@ -314,7 +338,11 @@ export function composeVariantLabel(attrs: SetupAttributes, baseName?: string): 
   if (attrs.stance) parts.push(titleCase(attrs.stance));
   if (attrs.grip && attrs.grip !== tech?.grip) parts.push(titleCase(attrs.grip));
   if (attrs.station) parts.push(attrs.station);
-  if (attrs.unilateral) parts.push("Single-arm");
+  if (attrs.unilateral) {
+    parts.push(
+      baseName && /^(Leg |Calf )/i.test(baseName) ? "Single-leg" : "Single-arm",
+    );
+  }
   return parts.filter(Boolean).join(" · ") || "Default";
 }
 
@@ -343,7 +371,8 @@ function applyFamilyDefaults(baseName: string, attrs: SetupAttributes): SetupAtt
   if (next.implement === "unknown") {
     if (
       next.attachment &&
-      /^(MAG|V Handle|V Bar|Straight Bar|Short Bar|Long Bar|Thick Bar|Rope)/i.test(next.attachment)
+      (/^(MAG|V Handle|V Bar|Straight Bar|Short Bar|Long Bar|Thick Bar|Rope)/i.test(next.attachment) ||
+        /\bstop\b|\d+\s*[wh]\b/i.test(next.attachment))
     ) {
       next.implement = "cable";
     } else if (baseName === "Bench Press") {
@@ -355,37 +384,48 @@ function applyFamilyDefaults(baseName: string, attrs: SetupAttributes): SetupAtt
       baseName === "Row" ||
       baseName === "Pullover" ||
       baseName === "Ab Crunch" ||
-      baseName === "Bayesian Curl"
+      baseName === "Forearm Curl"
     ) {
       next.implement = "cable";
-    } else if (
-      baseName === "Hammer Curl" ||
-      baseName === "Concentration Curl" ||
-      baseName === "Spider Curl"
-    ) {
-      next.implement = "dumbbell";
     } else if (baseName === "Curl") {
-      // Seated/standing curl without implement → dumbbell; else leave Default rare
-      if (next.stance === "seated" || next.stance === "standing") next.implement = "dumbbell";
-      else if (!next.attachment) next.implement = "dumbbell";
-    } else if (baseName === "Preacher Curl") {
-      next.implement = "ez_bar";
+      if (next.attachment === "Bayesian") next.implement = "cable";
+      else if (next.attachment === "Preacher") next.implement = "ez_bar";
+      else if (
+        next.grip === "hammer" ||
+        next.attachment === "Spider" ||
+        next.attachment === "Concentration" ||
+        next.stance === "seated" ||
+        next.stance === "standing" ||
+        !next.attachment
+      ) {
+        next.implement = "dumbbell";
+      }
     } else if (
       baseName === "Lateral Raise" ||
       baseName === "Front Raise" ||
       baseName === "Rear Delt Fly" ||
-      baseName === "Arnold Press"
+      baseName === "Arnold Press" ||
+      baseName === "Squeeze Press" ||
+      baseName === "Shoulder Press"
     ) {
       next.implement = "dumbbell";
     } else if (baseName === "Skull Crusher" || baseName === "JM Press") {
       next.implement = "ez_bar";
-    } else if (baseName === "Dips" || baseName === "Pull Up") {
+    } else if (
+      baseName === "Dips" ||
+      baseName === "Pull Up" ||
+      baseName === "Deadhang" ||
+      baseName === "Cardio" ||
+      baseName === "Treadmill"
+    ) {
       next.implement = "bodyweight";
-    } else if (baseName === "Calf Raise" && next.stance === "standing") {
+    } else if (baseName === "Calf Raise") {
       next.implement = "machine";
-    } else if (baseName === "Leg Curl" && next.stance === "seated") {
+    } else if (baseName === "Leg Curl") {
       next.implement = "machine";
     } else if (baseName === "Leg Extension" || baseName === "Leg Press") {
+      next.implement = "machine";
+    } else if (baseName === "Chest Fly") {
       next.implement = "machine";
     }
   }
@@ -439,16 +479,15 @@ export function decomposeExerciseName(rawName: string): DecomposedExercise {
 
   if (/\bhammer\b/i.test(rawName) && !attrs.grip) attrs.grip = "hammer";
   if (/\bpreacher\b/i.test(rawName) && !attrs.attachment) attrs.attachment = "Preacher";
-
-  // Guard: "hammer" alone without curl shouldn't become Hammer Curl via alias if no curl —
-  // BASE_ALIASES hammer pattern requires hammer; "Plate Hammer" without curl is rare.
-  // Prefer curl context: if hammer matched but name has no curl, fall through — aliases still match.
+  if (/\bbayesian\b/i.test(rawName) && !attrs.attachment) attrs.attachment = "Bayesian";
+  if (/\b(spider|spiderman)\b/i.test(rawName) && !attrs.attachment) attrs.attachment = "Spider";
+  if (/\bconcentration\b/i.test(rawName) && !attrs.attachment) attrs.attachment = "Concentration";
 
   const baseName = resolveBaseName(rawName, rest);
 
-  // "preacher" alone matching Preacher Curl is intentional when curl was stripped.
-  // Avoid mapping non-curl "hammer" words: if base is Hammer Curl but original has no curl/hammer curl intent
-  // (e.g. somehow matched), keep it — gym notes for hammer always mean curls.
+  if (/\bupright\b/i.test(rawName) && baseName === "Row" && !attrs.attachment) {
+    attrs.attachment = "Upright";
+  }
 
   attrs = applyFamilyDefaults(baseName, attrs);
 

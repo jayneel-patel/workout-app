@@ -28,9 +28,11 @@ export default async function AnalyticsPage({
   const rangeLabel =
     range.preset === "since_2025"
       ? "Since 2025"
-      : range.preset === "custom"
-        ? `${range.from} → ${range.to}`
-        : range.preset;
+      : range.preset === "all"
+        ? "All history"
+        : range.preset === "custom"
+          ? `${range.from} → ${range.to}`
+          : range.preset;
 
   return (
     <div className="space-y-10">
@@ -42,9 +44,9 @@ export default async function AnalyticsPage({
           Analytics
         </h1>
         <p className="max-w-2xl text-sm leading-relaxed text-[var(--ink-muted)]">
-          Charts and PRs use <span className="font-medium text-[var(--ink)]">2025 onward only</span>. Pre-2025 history
-          stays imported for migration practice, not graphing. Filter by muscle or date; sessions stay at{" "}
-          <span className="font-mono text-xs">/workouts/YYYY-MM-DD</span>.
+          Defaults to <span className="font-medium text-[var(--ink)]">2025 onward</span>; use{" "}
+          <span className="font-medium text-[var(--ink)]">All history</span> (or a custom from-date) for earlier
+          imports. Charts combine setups per movement — open a detail page to filter incline dumbbell, MAG Short, etc.
         </p>
       </div>
 
@@ -65,15 +67,57 @@ export default async function AnalyticsPage({
             <h2 className="font-[family-name:var(--font-sora)] text-xl font-semibold text-[var(--ink)]">
               Weekly volume & frequency
             </h2>
-            <p className="text-sm text-[var(--ink-muted)]">
-              Bars show total load volume and session count per week (Monday start).
-            </p>
             <VolumeChart data={result.data.weekly} />
+          </section>
+
+          <section className="space-y-6">
+            <div className="space-y-1">
+              <h2 className="font-[family-name:var(--font-sora)] text-xl font-semibold text-[var(--ink)]">
+                Featured progress
+              </h2>
+              <p className="text-sm text-[var(--ink-muted)]">
+                Most-trained movements in this range (all setups combined). Toggle volume on each chart.
+              </p>
+            </div>
+            <div className="grid gap-8 lg:grid-cols-2">
+              {result.data.featuredSeries.map((f) => (
+                <div key={f.exerciseId} className="border-t border-[var(--line)] pt-4">
+                  <ProgressChart title={f.name} data={f.series} />
+                  <Link
+                    href={analyticsExercisePath(f.exerciseName, { asOf: range.to })}
+                    className="mt-2 inline-block text-xs text-[var(--accent)] hover:underline"
+                  >
+                    Filter setups →
+                  </Link>
+                </div>
+              ))}
+            </div>
           </section>
 
           <section className="space-y-4">
             <h2 className="font-[family-name:var(--font-sora)] text-xl font-semibold text-[var(--ink)]">
-              Top exercises by volume
+              Browse movements
+            </h2>
+            <ul className="divide-y divide-[var(--line)]/70">
+              {result.data.topMovements.map((m) => (
+                <li key={m.exerciseId} className="flex flex-wrap items-baseline justify-between gap-2 py-2 text-sm">
+                  <Link
+                    href={analyticsExercisePath(m.exerciseName, { asOf: range.to })}
+                    className="text-[var(--ink)] hover:text-[var(--accent)]"
+                  >
+                    {m.exerciseName}
+                  </Link>
+                  <span className="tabular-nums text-[var(--ink-muted)]">
+                    {m.sessions} sess · {m.setups} setup{m.setups === 1 ? "" : "s"}
+                  </span>
+                </li>
+              ))}
+            </ul>
+          </section>
+
+          <section className="space-y-4">
+            <h2 className="font-[family-name:var(--font-sora)] text-xl font-semibold text-[var(--ink)]">
+              Top by volume
             </h2>
             <ul className="divide-y divide-[var(--line)]/70">
               {result.data.frequency.map((f) => (
@@ -92,42 +136,31 @@ export default async function AnalyticsPage({
             </ul>
           </section>
 
-          <section className="space-y-6">
-            <h2 className="font-[family-name:var(--font-sora)] text-xl font-semibold text-[var(--ink)]">
-              Progress charts
-            </h2>
-            <div className="grid gap-8 lg:grid-cols-2">
-              {result.data.featuredSeries.map((f) => (
-                <div key={f.name} className="border-t border-[var(--line)] pt-4">
-                  <ProgressChart title={f.name} data={f.series} />
-                  <Link
-                    href={analyticsExercisePath(f.exerciseName, {
-                      variantId: f.variantId,
-                      asOf: range.to,
-                    })}
-                    className="mt-2 inline-block text-xs text-[var(--accent)] hover:underline"
-                  >
-                    Open detail →
-                  </Link>
-                </div>
-              ))}
-            </div>
-          </section>
-
           <section className="space-y-4">
             <h2 className="font-[family-name:var(--font-sora)] text-xl font-semibold text-[var(--ink)]">
               Recent milestones
             </h2>
             <ul className="divide-y divide-[var(--line)]/70">
-              {result.data.recentMilestones.slice(0, 20).map((m) => (
+              {result.data.recentMilestones.slice(0, 16).map((m) => (
                 <li key={`${m.sourceSetId}-${m.type}-${m.value}`} className="py-2 text-sm">
-                  <p className="text-[var(--ink)]">{m.label}</p>
+                  <p className="text-[var(--ink)]">
+                    {m.exerciseName ? (
+                      <Link
+                        href={analyticsExercisePath(m.exerciseName, { asOf: range.to })}
+                        className="hover:text-[var(--accent)]"
+                      >
+                        {m.label}
+                      </Link>
+                    ) : (
+                      m.label
+                    )}
+                  </p>
                   <p className="text-xs text-[var(--ink-muted)]">
                     <Link href={workoutPath(m.achievedOn)} className="text-[var(--accent)] hover:underline">
                       {m.achievedOn}
                     </Link>
                     {" · "}
-                    {m.type}
+                    {m.type.replace(/_/g, " ")}
                   </p>
                 </li>
               ))}
@@ -139,19 +172,20 @@ export default async function AnalyticsPage({
               Current records
             </h2>
             <ul className="divide-y divide-[var(--line)]/70">
-              {result.data.currentPrs.slice(0, 25).map((r) => (
-                <li
-                  key={`${r.comparabilityKey}-${r.kind}-${r.value}`}
-                  className="flex flex-wrap justify-between gap-2 py-2 text-sm"
-                >
+              {result.data.currentPrs.slice(0, 20).map((r) => (
+                <li key={`${r.setId}-${r.kind}`} className="flex flex-wrap justify-between gap-2 py-2 text-sm">
                   <div>
                     <p className="text-[var(--ink)]">
-                      {r.exerciseName}
+                      <Link
+                        href={analyticsExercisePath(r.exerciseName, { asOf: range.to })}
+                        className="hover:text-[var(--accent)]"
+                      >
+                        {r.exerciseName}
+                      </Link>
                       {r.variantName ? ` · ${r.variantName}` : ""}
                     </p>
                     <p className="text-xs text-[var(--ink-muted)]">
-                      {r.kind}
-                      {r.kind === "e1rm" ? " (est.)" : ""} ·{" "}
+                      {r.kind === "e1rm" ? "e1RM (est.)" : r.kind === "weight" ? "Best weight" : "Best reps"} ·{" "}
                       <Link href={workoutPath(r.achievedOn)} className="text-[var(--accent)] hover:underline">
                         {r.achievedOn}
                       </Link>
@@ -180,7 +214,12 @@ export default async function AnalyticsPage({
                 {result.data.plateaus.map((p) => (
                   <li key={`${p.exerciseId}-${p.variantId}-${p.metric}`} className="py-2 text-sm">
                     <p className="text-[var(--ink)]">
-                      {p.exerciseName}
+                      <Link
+                        href={analyticsExercisePath(p.exerciseName, { asOf: range.to })}
+                        className="hover:text-[var(--accent)]"
+                      >
+                        {p.exerciseName}
+                      </Link>
                       {p.variantName ? ` · ${p.variantName}` : ""} · {p.metric}
                     </p>
                     <p className="text-xs text-[var(--ink-muted)]">

@@ -5,6 +5,9 @@ Personal fitness analytics and adaptive workout platform.
 **Audience:** you + close friends.  
 **Host (free):** Vercel (app) + Supabase (Postgres). Local Docker for development. See [`docs/HOSTING.md`](docs/HOSTING.md).
 
+**Status:** Phase 1–2 complete · Phase 3 (templates + live session) kicked off.  
+**Resume here:** [`docs/PROGRESS.md`](docs/PROGRESS.md) · checklist [`docs/CHECKLIST.md`](docs/CHECKLIST.md).
+
 ## Prerequisites
 
 - Node 25+
@@ -37,6 +40,8 @@ npm run dev          # http://localhost:3000
 | `npm run catalog:classify-muscles` | Set workout title muscles + exercise primary groups from titles/names |
 | `npm run catalog:regroup` | Collapse to base movements; put implement/angle/attachment on variants |
 | `npm run analytics:rebuild` | Backfill weight units + rebuild `progress_milestones` (PRs / e1RM / round weights) |
+
+**App routes worth knowing:** `/session` · `/templates` · `/analytics` · `/analytics/exercise/{slug}` · `/workouts/new` · `/exercises/{slug}/variants`
 | `npm run db:commit-notes` | Commit notes files for a user (`--user-id`, `--dry-run`) |
 | `npm run db:rollback-batch` | Roll back one import batch |
 | `npm run db:reset` | Wipe local DB volume, migrate, smoke |
