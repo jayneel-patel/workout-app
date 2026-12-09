@@ -3,11 +3,17 @@ import { withClient } from "@/lib/db/client";
 import { LOCAL_SEED_USER_ID } from "@/lib/db/seed";
 import { tryDb } from "@/lib/db/queries";
 import { listTemplates } from "@/lib/templates/templates";
+import { SeedTemplatesButton } from "./SeedTemplatesButton";
 import { StartSessionButton } from "./StartSessionButton";
 
 export const dynamic = "force-dynamic";
 
-export default async function TemplatesPage() {
+export default async function TemplatesPage({
+  searchParams,
+}: {
+  searchParams: Promise<{ seeded?: string }>;
+}) {
+  const sp = await searchParams;
   const result = await tryDb(() =>
     withClient((client) => listTemplates(client, LOCAL_SEED_USER_ID)),
   );
@@ -22,8 +28,15 @@ export default async function TemplatesPage() {
           Templates
         </h1>
         <p className="max-w-2xl text-sm leading-relaxed text-[var(--ink-muted)]">
-          Save a movement list, then start a live session with first-set suggestions from recent history.
+          Your profile keeps muscle-group titles (Chest, Triceps). Other profiles default to Push / Pull / Legs —
+          inferred from what was trained even when imports never said those words. Seed from your recent history or
+          build manually.
         </p>
+        {sp.seeded ? (
+          <p className="text-sm text-[var(--accent)]">
+            Onboarding created {sp.seeded} starter template{sp.seeded === "1" ? "" : "s"}.
+          </p>
+        ) : null}
         <div className="flex flex-wrap gap-3 pt-1">
           <Link
             href="/templates/new"
@@ -31,6 +44,7 @@ export default async function TemplatesPage() {
           >
             New template
           </Link>
+          <SeedTemplatesButton />
           <Link
             href="/session"
             className="inline-flex items-center rounded-md border border-[var(--line)] bg-[var(--bg-elevated)] px-4 py-2.5 text-sm font-medium text-[var(--ink)]"
@@ -44,7 +58,7 @@ export default async function TemplatesPage() {
         <p className="text-sm text-[var(--ink-muted)]">{result.error}</p>
       ) : result.data.length === 0 ? (
         <p className="text-sm text-[var(--ink-muted)]">
-          No templates yet. Create one from your catalog movements.
+          No templates yet. Use <span className="text-[var(--ink)]">Seed from history</span> or create one manually.
         </p>
       ) : (
         <ul className="divide-y divide-[var(--line)]/70">

@@ -63,10 +63,35 @@ Legend: [x] done · [~] in progress · [ ] todo · [?] waiting on user
 - [x] Template CRUD UI (`/templates`, `/templates/new`, `/templates/[id]`) + APIs
 - [x] Session hub + runner (`/session`, `/session/[id]`): start from template, log sets, complete
 - [x] First-set suggestions from recent like-for-like (fallback any setup)
-- [ ] Template/session variant picker at start time
-- [ ] Future-dated `planned` workouts + skip flow
-- [ ] Later-set autofill from first-set performance (see backburner)
-- [ ] Seed personal push/pull templates from recent history
+- [x] Variant/setup picker on template create; API supports `variantOverrides` at start
+- [x] Future-dated `planned` workouts + skip flow (hub + runner)
+- [x] Adaptive later-set suggestions + lighter-day toggle (crush/miss/fatigue + auto-detect light day)
+- [x] Session runner −/+ steppers for set reps/weight + plan/move rep bias vs generated split
+- [x] Per-profile session titles: muscle_list (seed) vs ppl (others); infer from muscles/exercises
+- [x] Seed templates from history (`templates:seed` / UI button) using profile title style
+- [x] Variant override UI at session start (`/session/setup`)
+- [x] New-user onboarding wizard + starting-load estimates (fallback when no history)
+- [x] Auto-seed beginner templates after onboarding (equipment-aware PPL / muscle-list)
+- [x] Session hub “Suggested today” from recent PPL gaps
+- [x] Template edit UI + PATCH API
+- [x] Template archive from UI
+- [x] Phase 3 demo tour (`/demo` + `npm run demo:prep` + `docs/PHASE3_DEMO.md`)
+- [x] Phase 3 **feature** scope complete (2026-12-08)
+- [!] **UX rejected in observation** — see `docs/UX_FEEDBACK.md` (unusable / ugly / unintuitive / not mobile)
 
-## Phase 4–7
-Not started (rotations, feedback/goals, nutrition — see `docs/ROADMAP_BACKBURNER.md` + data dictionary). Resume via **`docs/PROGRESS.md`**.
+## UX remediation (before Phase 4)
+- [ ] Visual / formatting overhaul; stop looking “forced”
+- [ ] Remove API endpoints / CLI / internals from user-facing UI
+- [ ] Simplify information architecture and primary flows
+- [ ] Onboarding rewrite (intuitive, short)
+- [ ] Import flow cleanup
+- [ ] iPhone / mobile-friendly layouts (esp. session runner)
+- [ ] Continue collecting unnamed UX issues into `UX_FEEDBACK.md`
+
+## Phase 4 — Rotations / “what today” board
+- [ ] Formal `training_rotations` / steps (data dictionary) — **blocked until UX pass started**
+- [ ] Kanban-style pull into daily workout
+- [ ] Richer multi-week setup variety
+
+## Phase 5–7
+Not started (feedback/goals, nutrition — see `docs/ROADMAP_BACKBURNER.md`). Resume via **`docs/PROGRESS.md`**.

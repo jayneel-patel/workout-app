@@ -1,12 +1,32 @@
 import type pg from "pg";
+import type { MuscleGroup } from "../catalog/muscleGroups";
+import { LOCAL_SEED_USER_ID } from "../db/seed";
 import { getTemplate } from "../templates/templates";
 import { workoutPath } from "../workouts/paths";
+import {
+  formatSessionTitle,
+  inferMusclesFromExercises,
+  resolveSessionTitleStyle,
+} from "./naming";
 import { suggestFirstSet } from "./suggestions";
+
+export type SessionLaunchStatus = "in_progress" | "planned";
+
+export interface StartSessionOpts {
+  templateId: string;
+  performedOn: string;
+  title?: string;
+  /** Default in_progress (start now). Use planned for a future/scheduled day. */
+  status?: SessionLaunchStatus;
+  /** Override template variant per template_exercise id or exercise position (1-based). */
+  variantOverrides?: { templateExerciseId?: string; position?: number; variantId: string | null }[];
+}
 
 export interface StartSessionResult {
   workoutId: string;
   performedOn: string;
   sessionOrdinal: number;
+  status: SessionLaunchStatus;
   path: string;
   sessionPath: string;
   templateId: string;
@@ -25,21 +45,43 @@ export interface StartSessionResult {
 }
 
 /**
- * Instantiate a template as an in-progress workout for `performedOn`.
+ * Instantiate a template as an in-progress or planned workout for `performedOn`.
  * Blocks are created empty; first-set suggestions come from recent history.
  */
 export async function startSessionFromTemplate(
   client: pg.PoolClient,
   userId: string,
-  opts: { templateId: string; performedOn: string; title?: string },
+  opts: StartSessionOpts,
 ): Promise<StartSessionResult> {
   if (!/^\d{4}-\d{2}-\d{2}$/.test(opts.performedOn)) {
     throw new Error("performedOn must be YYYY-MM-DD");
   }
 
+  const status: SessionLaunchStatus = opts.status === "planned" ? "planned" : "in_progress";
   const template = await getTemplate(client, userId, opts.templateId);
   if (!template) throw new Error("Template not found");
   if (!template.exercises.length) throw new Error("Template has no exercises");
+
+  const { rows: prefRows } = await client.query<{ preferences: Record<string, unknown> }>(
+    `SELECT preferences FROM users WHERE id = $1::uuid`,
+    [userId],
+  );
+  const titleStyle = resolveSessionTitleStyle(prefRows[0]?.preferences, {
+    isSeedUser: userId === LOCAL_SEED_USER_ID,
+  });
+
+  // Prefer explicit title → template name (already style-aware for seeded) → infer from exercise muscles
+  let resolvedTitle = opts.title?.trim() || template.name;
+  if (!opts.title?.trim()) {
+    const { rows: muscleRows } = await client.query<{ primary_muscle_group: MuscleGroup }>(
+      `SELECT primary_muscle_group FROM exercises WHERE id = ANY($1::uuid[])`,
+      [template.exercises.map((e) => e.exerciseId)],
+    );
+    const inferred = inferMusclesFromExercises(muscleRows.map((r) => r.primary_muscle_group));
+    if (inferred.length) {
+      resolvedTitle = formatSessionTitle(inferred, titleStyle, { titleRaw: template.name });
+    }
+  }
 
   const { rows: ordinalRows } = await client.query<{ next: string }>(
     `SELECT coalesce(max(session_ordinal), 0) + 1 AS next
@@ -54,14 +96,15 @@ export async function startSessionFromTemplate(
        title_raw, status, source, review_state, template_id, counts_toward_rotation
      ) VALUES (
        $1::uuid, $2::date, $3, 'explicit_year', $2,
-       $4, 'in_progress', 'template', 'auto_accepted', $5::uuid, true
+       $4, $5::workout_status, 'template', 'auto_accepted', $6::uuid, true
      )
      RETURNING id::text`,
     [
       userId,
       opts.performedOn,
       sessionOrdinal,
-      opts.title ?? template.name,
+      resolvedTitle,
+      status,
       template.id,
     ],
   );
@@ -69,6 +112,26 @@ export async function startSessionFromTemplate(
 
   const out: StartSessionResult["exercises"] = [];
   for (const block of template.exercises) {
+    const override = opts.variantOverrides?.find(
+      (o) => o.templateExerciseId === block.id || o.position === block.position,
+    );
+    let variantId = override ? override.variantId : block.variantId;
+    let variantName = block.variantName;
+
+    if (override && override.variantId) {
+      const { rows: vrows } = await client.query<{ name: string }>(
+        `SELECT name FROM exercise_variants
+         WHERE id = $1::uuid AND exercise_id = $2::uuid AND user_id = $3::uuid`,
+        [override.variantId, block.exerciseId, userId],
+      );
+      if (!vrows[0]) throw new Error(`Variant not found for ${block.exerciseName}`);
+      variantName = vrows[0].name;
+      variantId = override.variantId;
+    } else if (override && override.variantId === null) {
+      variantId = null;
+      variantName = null;
+    }
+
     const { rows: weRows } = await client.query<{ id: string }>(
       `INSERT INTO workout_exercises (
          workout_id, exercise_id, variant_id, exercise_order, original_label,
@@ -81,24 +144,25 @@ export async function startSessionFromTemplate(
       [
         workoutId,
         block.exerciseId,
-        block.variantId,
+        variantId,
         block.position,
-        block.variantName ? `${block.exerciseName} · ${block.variantName}` : block.exerciseName,
+        variantName ? `${block.exerciseName} · ${variantName}` : block.exerciseName,
         block.notes,
       ],
     );
 
     const suggestion = await suggestFirstSet(client, userId, {
       exerciseId: block.exerciseId,
-      variantId: block.variantId,
+      variantId,
+      exerciseName: block.exerciseName,
     });
 
     out.push({
       workoutExerciseId: weRows[0]!.id,
       exerciseId: block.exerciseId,
       exerciseName: block.exerciseName,
-      variantId: block.variantId,
-      variantName: block.variantName,
+      variantId,
+      variantName,
       defaultSets: block.defaultSets,
       targetRepsMin: block.targetRepsMin,
       targetRepsMax: block.targetRepsMax,
@@ -110,6 +174,7 @@ export async function startSessionFromTemplate(
     workoutId,
     performedOn: opts.performedOn,
     sessionOrdinal,
+    status,
     path: workoutPath(opts.performedOn, sessionOrdinal),
     sessionPath: `/session/${workoutId}`,
     templateId: template.id,
@@ -134,6 +199,21 @@ export async function completeSession(
   return (rowCount ?? 0) > 0;
 }
 
+export async function skipSession(
+  client: pg.PoolClient,
+  userId: string,
+  workoutId: string,
+): Promise<boolean> {
+  const { rowCount } = await client.query(
+    `UPDATE workouts
+     SET status = 'skipped', counts_toward_rotation = false, updated_at = now()
+     WHERE id = $1::uuid AND user_id = $2::uuid
+       AND status IN ('planned', 'in_progress')`,
+    [workoutId, userId],
+  );
+  return (rowCount ?? 0) > 0;
+}
+
 export async function getActiveSession(
   client: pg.PoolClient,
   userId: string,
@@ -153,6 +233,9 @@ export async function getActiveSession(
     variantId: string | null;
     variantName: string | null;
     order: number;
+    defaultSets: number | null;
+    targetRepsMin: number | null;
+    targetRepsMax: number | null;
     sets: {
       id: string;
       setNumber: number;
@@ -190,15 +273,21 @@ export async function getActiveSession(
     variant_id: string | null;
     variant_name: string | null;
     exercise_order: number;
+    default_sets: number | null;
+    target_reps_min: number | null;
+    target_reps_max: number | null;
   }>(
     `SELECT we.id::text, we.exercise_id::text, e.canonical_name AS exercise_name,
-            we.variant_id::text, v.name AS variant_name, we.exercise_order
+            we.variant_id::text, v.name AS variant_name, we.exercise_order,
+            te.default_sets, te.target_reps_min, te.target_reps_max
      FROM workout_exercises we
      JOIN exercises e ON e.id = we.exercise_id
      LEFT JOIN exercise_variants v ON v.id = we.variant_id
+     LEFT JOIN workout_template_exercises te
+       ON te.template_id = $2::uuid AND te.position = we.exercise_order
      WHERE we.workout_id = $1::uuid
      ORDER BY we.exercise_order`,
-    [workoutId],
+    [workoutId, head.template_id],
   );
 
   const exercises = [];
@@ -222,6 +311,7 @@ export async function getActiveSession(
     const suggestion = await suggestFirstSet(client, userId, {
       exerciseId: b.exercise_id,
       variantId: b.variant_id,
+      exerciseName: b.exercise_name,
     });
 
     exercises.push({
@@ -231,6 +321,9 @@ export async function getActiveSession(
       variantId: b.variant_id,
       variantName: b.variant_name,
       order: b.exercise_order,
+      defaultSets: b.default_sets,
+      targetRepsMin: b.target_reps_min,
+      targetRepsMax: b.target_reps_max,
       sets: sets.map((s) => ({
         id: s.id,
         setNumber: s.set_number,

@@ -1,13 +1,15 @@
 "use client";
 
 import { useRouter } from "next/navigation";
-import { useState, useTransition } from "react";
+import { useEffect, useState, useTransition } from "react";
 
 type CatalogExercise = { id: string; name: string; uses: number };
+type VariantRow = { id: string; name: string; implement: string | null; angle: string | null };
 
 type DraftRow = {
   key: string;
   exerciseId: string;
+  variantId: string;
   defaultSets: string;
   targetRepsMin: string;
   targetRepsMax: string;
@@ -17,6 +19,7 @@ function emptyRow(exercises: CatalogExercise[]): DraftRow {
   return {
     key: crypto.randomUUID(),
     exerciseId: exercises[0]?.id ?? "",
+    variantId: "",
     defaultSets: "3",
     targetRepsMin: "8",
     targetRepsMax: "12",
@@ -29,10 +32,34 @@ export function NewTemplateForm({ exercises }: { exercises: CatalogExercise[] })
   const [name, setName] = useState("");
   const [notes, setNotes] = useState("");
   const [rows, setRows] = useState<DraftRow[]>(() => [emptyRow(exercises)]);
+  const [variantsByExercise, setVariantsByExercise] = useState<Record<string, VariantRow[]>>({});
   const [error, setError] = useState<string | null>(null);
 
+  useEffect(() => {
+    const ids = [...new Set(rows.map((r) => r.exerciseId).filter(Boolean))];
+    for (const id of ids) {
+      if (variantsByExercise[id]) continue;
+      void fetch(`/api/exercises/${id}/variants`)
+        .then((r) => r.json())
+        .then((data: { variants?: VariantRow[] }) => {
+          setVariantsByExercise((prev) => (prev[id] ? prev : { ...prev, [id]: data.variants ?? [] }));
+        })
+        .catch(() => {
+          setVariantsByExercise((prev) => (prev[id] ? prev : { ...prev, [id]: [] }));
+        });
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [rows.map((r) => r.exerciseId).join(",")]);
+
   function updateRow(key: string, patch: Partial<DraftRow>) {
-    setRows((prev) => prev.map((r) => (r.key === key ? { ...r, ...patch } : r)));
+    setRows((prev) =>
+      prev.map((r) => {
+        if (r.key !== key) return r;
+        const next = { ...r, ...patch };
+        if (patch.exerciseId && patch.exerciseId !== r.exerciseId) next.variantId = "";
+        return next;
+      }),
+    );
   }
 
   function submit(e: React.FormEvent) {
@@ -46,6 +73,7 @@ export function NewTemplateForm({ exercises }: { exercises: CatalogExercise[] })
           .filter((r) => r.exerciseId)
           .map((r) => ({
             exerciseId: r.exerciseId,
+            variantId: r.variantId || null,
             defaultSets: r.defaultSets ? Number(r.defaultSets) : null,
             targetRepsMin: r.targetRepsMin ? Number(r.targetRepsMin) : null,
             targetRepsMax: r.targetRepsMax ? Number(r.targetRepsMax) : null,
@@ -91,63 +119,81 @@ export function NewTemplateForm({ exercises }: { exercises: CatalogExercise[] })
         <h2 className="font-[family-name:var(--font-sora)] text-lg font-semibold text-[var(--ink)]">
           Exercises
         </h2>
-        {rows.map((row, idx) => (
-          <div key={row.key} className="flex flex-wrap items-end gap-3 border-t border-[var(--line)]/60 pt-4">
-            <label className="space-y-1 text-sm">
-              <span className="text-[var(--ink-muted)]">#{idx + 1}</span>
-              <select
-                value={row.exerciseId}
-                onChange={(e) => updateRow(row.key, { exerciseId: e.target.value })}
-                className="block min-w-[12rem] rounded-md border border-[var(--line)] bg-[var(--bg-elevated)] px-3 py-2 text-[var(--ink)]"
-              >
-                {exercises.map((ex) => (
-                  <option key={ex.id} value={ex.id}>
-                    {ex.name}
-                  </option>
-                ))}
-              </select>
-            </label>
-            <label className="space-y-1 text-sm">
-              <span className="text-[var(--ink-muted)]">Sets</span>
-              <input
-                type="number"
-                min={1}
-                value={row.defaultSets}
-                onChange={(e) => updateRow(row.key, { defaultSets: e.target.value })}
-                className="block w-20 rounded-md border border-[var(--line)] bg-[var(--bg-elevated)] px-3 py-2 text-[var(--ink)]"
-              />
-            </label>
-            <label className="space-y-1 text-sm">
-              <span className="text-[var(--ink-muted)]">Reps min</span>
-              <input
-                type="number"
-                min={0}
-                value={row.targetRepsMin}
-                onChange={(e) => updateRow(row.key, { targetRepsMin: e.target.value })}
-                className="block w-20 rounded-md border border-[var(--line)] bg-[var(--bg-elevated)] px-3 py-2 text-[var(--ink)]"
-              />
-            </label>
-            <label className="space-y-1 text-sm">
-              <span className="text-[var(--ink-muted)]">Reps max</span>
-              <input
-                type="number"
-                min={0}
-                value={row.targetRepsMax}
-                onChange={(e) => updateRow(row.key, { targetRepsMax: e.target.value })}
-                className="block w-20 rounded-md border border-[var(--line)] bg-[var(--bg-elevated)] px-3 py-2 text-[var(--ink)]"
-              />
-            </label>
-            {rows.length > 1 ? (
-              <button
-                type="button"
-                onClick={() => setRows((prev) => prev.filter((r) => r.key !== row.key))}
-                className="text-xs text-[var(--ink-muted)] hover:text-[var(--ink)]"
-              >
-                Remove
-              </button>
-            ) : null}
-          </div>
-        ))}
+        {rows.map((row, idx) => {
+          const variants = variantsByExercise[row.exerciseId] ?? [];
+          return (
+            <div key={row.key} className="flex flex-wrap items-end gap-3 border-t border-[var(--line)]/60 pt-4">
+              <label className="space-y-1 text-sm">
+                <span className="text-[var(--ink-muted)]">#{idx + 1}</span>
+                <select
+                  value={row.exerciseId}
+                  onChange={(e) => updateRow(row.key, { exerciseId: e.target.value })}
+                  className="block min-w-[12rem] rounded-md border border-[var(--line)] bg-[var(--bg-elevated)] px-3 py-2 text-[var(--ink)]"
+                >
+                  {exercises.map((ex) => (
+                    <option key={ex.id} value={ex.id}>
+                      {ex.name}
+                    </option>
+                  ))}
+                </select>
+              </label>
+              <label className="space-y-1 text-sm">
+                <span className="text-[var(--ink-muted)]">Setup</span>
+                <select
+                  value={row.variantId}
+                  onChange={(e) => updateRow(row.key, { variantId: e.target.value })}
+                  className="block min-w-[10rem] rounded-md border border-[var(--line)] bg-[var(--bg-elevated)] px-3 py-2 text-[var(--ink)]"
+                >
+                  <option value="">Any / decide later</option>
+                  {variants.map((v) => (
+                    <option key={v.id} value={v.id}>
+                      {v.name}
+                    </option>
+                  ))}
+                </select>
+              </label>
+              <label className="space-y-1 text-sm">
+                <span className="text-[var(--ink-muted)]">Sets</span>
+                <input
+                  type="number"
+                  min={1}
+                  value={row.defaultSets}
+                  onChange={(e) => updateRow(row.key, { defaultSets: e.target.value })}
+                  className="block w-20 rounded-md border border-[var(--line)] bg-[var(--bg-elevated)] px-3 py-2 text-[var(--ink)]"
+                />
+              </label>
+              <label className="space-y-1 text-sm">
+                <span className="text-[var(--ink-muted)]">Reps min</span>
+                <input
+                  type="number"
+                  min={0}
+                  value={row.targetRepsMin}
+                  onChange={(e) => updateRow(row.key, { targetRepsMin: e.target.value })}
+                  className="block w-20 rounded-md border border-[var(--line)] bg-[var(--bg-elevated)] px-3 py-2 text-[var(--ink)]"
+                />
+              </label>
+              <label className="space-y-1 text-sm">
+                <span className="text-[var(--ink-muted)]">Reps max</span>
+                <input
+                  type="number"
+                  min={0}
+                  value={row.targetRepsMax}
+                  onChange={(e) => updateRow(row.key, { targetRepsMax: e.target.value })}
+                  className="block w-20 rounded-md border border-[var(--line)] bg-[var(--bg-elevated)] px-3 py-2 text-[var(--ink)]"
+                />
+              </label>
+              {rows.length > 1 ? (
+                <button
+                  type="button"
+                  onClick={() => setRows((prev) => prev.filter((r) => r.key !== row.key))}
+                  className="text-xs text-[var(--ink-muted)] hover:text-[var(--ink)]"
+                >
+                  Remove
+                </button>
+              ) : null}
+            </div>
+          );
+        })}
         <button
           type="button"
           onClick={() => setRows((prev) => [...prev, emptyRow(exercises)])}

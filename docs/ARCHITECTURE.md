@@ -136,3 +136,5 @@ Later phases: templates, rotations, feedback, goals, milestones, daily_metrics, 
 - **2026-12-08 — Curl/row catalog + variant editing.** Hammer/preacher/bayesian/spider/concentration fold under **Curl** as variant attrs; **Leg Curl** stays separate and maps to **hamstrings** (not biceps). **Upright Row** → **Row** · Upright. Variant editor at `/exercises/[slug]/variants`.
 
 - **2026-12-08 — Soft analytics floor + Phase 3 kickoff.** Default charts stay since-2025; **All history** / custom from unlocks pre-2025. Archived Isometric Leg Hold. Migration `010`: `workout_templates` / `workout_template_exercises`, `workout_status` +`planned`/`skipped`, `workout_source` +`template`, `workouts.template_id`. UI: `/templates`, `/session`, first-set suggestions from recent like-for-like history.
+
+- **2026-12-08 — Phase 3 complete.** Onboarding + starting loads (`011`), beginner + history template seeds, session setup variants, adaptive runner (lighter day, −/+ feel bias), suggested today, template edit/archive, `/demo` + `demo:prep`. Rotations deferred to Phase 4.

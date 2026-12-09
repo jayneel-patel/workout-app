@@ -5,8 +5,8 @@ Personal fitness analytics and adaptive workout platform.
 **Audience:** you + close friends.  
 **Host (free):** Vercel (app) + Supabase (Postgres). Local Docker for development. See [`docs/HOSTING.md`](docs/HOSTING.md).
 
-**Status:** Phase 1–2 complete · Phase 3 (templates + live session) kicked off.  
-**Resume here:** [`docs/PROGRESS.md`](docs/PROGRESS.md) · checklist [`docs/CHECKLIST.md`](docs/CHECKLIST.md).
+**Status:** Phase 1–3 features built · **UX not accepted** (see [`docs/UX_FEEDBACK.md`](docs/UX_FEEDBACK.md)) · usability pass before Phase 4.  
+**Resume:** [`docs/PROGRESS.md`](docs/PROGRESS.md) · checklist [`docs/CHECKLIST.md`](docs/CHECKLIST.md).
 
 ## Prerequisites
 
@@ -41,7 +41,12 @@ npm run dev          # http://localhost:3000
 | `npm run catalog:regroup` | Collapse to base movements; put implement/angle/attachment on variants |
 | `npm run analytics:rebuild` | Backfill weight units + rebuild `progress_milestones` (PRs / e1RM / round weights) |
 
-**App routes worth knowing:** `/session` · `/templates` · `/analytics` · `/analytics/exercise/{slug}` · `/workouts/new` · `/exercises/{slug}/variants`
+**App routes worth knowing:** `/demo` · `/onboarding` · `/session` · `/session/setup` · `/templates` · `/analytics` · `/workouts/new`
+
+| Demo | |
+|---|---|
+| `npm run demo:prep` | Seed onboarding estimates + plan tomorrow’s session |
+| http://localhost:3000/demo | Phase 3 observation tour |
 | `npm run db:commit-notes` | Commit notes files for a user (`--user-id`, `--dry-run`) |
 | `npm run db:rollback-batch` | Roll back one import batch |
 | `npm run db:reset` | Wipe local DB volume, migrate, smoke |

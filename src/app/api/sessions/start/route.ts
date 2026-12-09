@@ -1,13 +1,19 @@
 import { NextResponse } from "next/server";
 import { withClient } from "@/lib/db/client";
 import { LOCAL_SEED_USER_ID } from "@/lib/db/seed";
-import { startSessionFromTemplate } from "@/lib/sessions/startSession";
+import { startSessionFromTemplate, type SessionLaunchStatus } from "@/lib/sessions/startSession";
 import { todayIso } from "@/lib/workouts/paths";
 
 export const dynamic = "force-dynamic";
 
 export async function POST(req: Request) {
-  let body: { templateId?: string; performedOn?: string; title?: string };
+  let body: {
+    templateId?: string;
+    performedOn?: string;
+    title?: string;
+    status?: SessionLaunchStatus;
+    variantOverrides?: { templateExerciseId?: string; position?: number; variantId: string | null }[];
+  };
   try {
     body = await req.json();
   } catch {
@@ -24,6 +30,8 @@ export async function POST(req: Request) {
         templateId: body.templateId!,
         performedOn: body.performedOn ?? todayIso(),
         title: body.title,
+        status: body.status,
+        variantOverrides: body.variantOverrides,
       }),
     );
     return NextResponse.json(result, { status: 201 });

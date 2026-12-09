@@ -32,7 +32,8 @@ export default async function NewTemplatePage() {
           New template
         </h1>
         <p className="max-w-2xl text-sm text-[var(--ink-muted)]">
-          Pick movements and optional target sets/reps. Variants can be chosen when you start a session later.
+          Pick movements, optional setup (incline dumbbell, MAG Short, …), and target sets/reps. Leave setup blank to
+          decide at session time.
         </p>
       </div>
 

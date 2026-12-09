@@ -4,6 +4,7 @@ import { withClient } from "@/lib/db/client";
 import { LOCAL_SEED_USER_ID } from "@/lib/db/seed";
 import { tryDb } from "@/lib/db/queries";
 import { getTemplate } from "@/lib/templates/templates";
+import { ArchiveButton } from "./ArchiveButton";
 import { StartSessionButton } from "../StartSessionButton";
 
 export const dynamic = "force-dynamic";
@@ -38,7 +39,16 @@ export default async function TemplateDetailPage({
             </h1>
             {t.notes ? <p className="mt-2 text-sm text-[var(--ink-muted)]">{t.notes}</p> : null}
           </div>
-          <StartSessionButton templateId={t.id} />
+          <div className="flex flex-wrap items-center gap-3">
+            <Link
+              href={`/templates/${t.id}/edit`}
+              className="text-sm text-[var(--ink-muted)] hover:text-[var(--accent)]"
+            >
+              Edit
+            </Link>
+            <ArchiveButton templateId={t.id} />
+            <StartSessionButton templateId={t.id} />
+          </div>
         </div>
       </div>
 

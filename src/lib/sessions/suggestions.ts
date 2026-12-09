@@ -1,5 +1,7 @@
 import type pg from "pg";
 import { ANALYTICS_FLOOR_DATE } from "../analytics/floor";
+import { lookupStartingLoad } from "../onboarding/estimateStarts";
+import type { StartingLoad } from "../onboarding/types";
 
 export interface FirstSetSuggestion {
   exerciseId: string;
@@ -9,14 +11,12 @@ export interface FirstSetSuggestion {
   weightUnit: string | null;
   weightKind: string;
   performedOn: string | null;
-  source: "last_like_for_like" | "last_any_setup" | "none";
+  source: "last_like_for_like" | "last_any_setup" | "onboarding_estimate" | "none";
   label: string;
 }
 
 /**
- * Suggest opening weight × reps from the most recent usable working set
- * for this exercise (+ variant when provided). Defaults lookback to analytics floor.
- * Includes signed-off imports and manual/template sessions (not only import view).
+ * Suggest opening weight × reps from recent history, else onboarding starting loads.
  */
 export async function suggestFirstSet(
   client: pg.PoolClient,
@@ -25,6 +25,7 @@ export async function suggestFirstSet(
     exerciseId: string;
     variantId?: string | null;
     since?: string;
+    exerciseName?: string;
   },
 ): Promise<FirstSetSuggestion> {
   const since = opts.since ?? ANALYTICS_FLOOR_DATE;
@@ -63,6 +64,9 @@ export async function suggestFirstSet(
     };
   }
 
+  const onboarding = await onboardingFallback(client, userId, opts.exerciseId, opts.exerciseName);
+  if (onboarding) return { ...base, ...onboarding };
+
   return {
     ...base,
     weight: null,
@@ -71,7 +75,50 @@ export async function suggestFirstSet(
     weightKind: "unknown",
     performedOn: null,
     source: "none",
-    label: "No prior set",
+    label: "No prior set — finish onboarding for estimates",
+  };
+}
+
+async function onboardingFallback(
+  client: pg.PoolClient,
+  userId: string,
+  exerciseId: string,
+  exerciseName?: string,
+): Promise<{
+  weight: number | null;
+  reps: number | null;
+  weightUnit: string | null;
+  weightKind: string;
+  performedOn: string | null;
+  source: "onboarding_estimate";
+  label: string;
+} | null> {
+  const { rows } = await client.query<{
+    preferences: { startingLoads?: StartingLoad[] };
+    canonical_name: string;
+  }>(
+    `SELECT u.preferences, e.canonical_name
+     FROM users u
+     JOIN exercises e ON e.id = $2::uuid
+     WHERE u.id = $1::uuid`,
+    [userId, exerciseId],
+  );
+  const row = rows[0];
+  if (!row) return null;
+  const loads = row.preferences?.startingLoads;
+  if (!Array.isArray(loads) || !loads.length) return null;
+
+  const hit = lookupStartingLoad(loads, exerciseName ?? row.canonical_name);
+  if (!hit) return null;
+
+  return {
+    weight: hit.weight > 0 ? hit.weight : null,
+    reps: hit.reps,
+    weightUnit: hit.weightUnit,
+    weightKind: hit.weight > 0 ? "external" : "bodyweight",
+    performedOn: null,
+    source: "onboarding_estimate",
+    label: `Onboarding estimate · ${hit.label}`,
   };
 }
 

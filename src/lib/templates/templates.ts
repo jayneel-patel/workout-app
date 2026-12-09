@@ -199,3 +199,58 @@ export async function archiveTemplate(
   );
   return (rowCount ?? 0) > 0;
 }
+
+/** Replace template metadata + exercise list (full replace of positions). */
+export async function updateTemplate(
+  client: pg.PoolClient,
+  userId: string,
+  templateId: string,
+  input: CreateTemplateInput,
+): Promise<TemplateDetail> {
+  const name = input.name.trim();
+  if (!name) throw new Error("Template name is required");
+  if (!input.exercises.length) throw new Error("At least one exercise is required");
+
+  const { rowCount } = await client.query(
+    `UPDATE workout_templates
+     SET name = $3,
+         muscle_groups = $4::muscle_group[],
+         notes = $5,
+         updated_at = now()
+     WHERE id = $1::uuid AND user_id = $2::uuid AND archived_at IS NULL`,
+    [templateId, userId, name, input.muscleGroups ?? [], input.notes ?? null],
+  );
+  if (!rowCount) throw new Error("Template not found");
+
+  await client.query(`DELETE FROM workout_template_exercises WHERE template_id = $1::uuid`, [
+    templateId,
+  ]);
+
+  for (let i = 0; i < input.exercises.length; i++) {
+    const block = input.exercises[i]!;
+    await client.query(
+      `INSERT INTO workout_template_exercises (
+         template_id, exercise_id, variant_id, position,
+         default_sets, target_reps_min, target_reps_max, rest_seconds, notes
+       ) VALUES (
+         $1::uuid, $2::uuid, $3::uuid, $4::smallint,
+         $5::smallint, $6::smallint, $7::smallint, $8, $9
+       )`,
+      [
+        templateId,
+        block.exerciseId,
+        block.variantId ?? null,
+        i + 1,
+        block.defaultSets ?? null,
+        block.targetRepsMin ?? null,
+        block.targetRepsMax ?? null,
+        block.restSeconds ?? null,
+        block.notes ?? null,
+      ],
+    );
+  }
+
+  const detail = await getTemplate(client, userId, templateId);
+  if (!detail) throw new Error("Failed to load updated template");
+  return detail;
+}

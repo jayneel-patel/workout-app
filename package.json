@@ -32,7 +32,9 @@
     "catalog:apply": "tsx scripts/catalog-apply.ts",
     "catalog:classify-muscles": "tsx scripts/catalog-classify-muscles.ts",
     "catalog:regroup": "tsx scripts/catalog-regroup.ts",
-    "analytics:rebuild": "tsx scripts/analytics-rebuild.ts"
+    "analytics:rebuild": "tsx scripts/analytics-rebuild.ts",
+    "templates:seed": "tsx scripts/templates-seed.ts",
+    "demo:prep": "tsx scripts/phase3-demo-prep.ts"
   },
   "devDependencies": {
     "@tailwindcss/postcss": "^4.3.5",

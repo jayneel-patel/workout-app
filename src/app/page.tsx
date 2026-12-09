@@ -39,6 +39,12 @@ export default async function HomePage() {
             Templates
           </Link>
           <Link
+            href="/onboarding"
+            className="inline-flex items-center rounded-md border border-[var(--line)] bg-[var(--bg-elevated)] px-4 py-2.5 text-sm font-medium text-[var(--ink)] transition hover:border-[var(--accent)]"
+          >
+            Onboarding
+          </Link>
+          <Link
             href="/workouts/new"
             className="inline-flex items-center rounded-md border border-[var(--line)] bg-[var(--bg-elevated)] px-4 py-2.5 text-sm font-medium text-[var(--ink)] transition hover:border-[var(--accent)]"
           >
