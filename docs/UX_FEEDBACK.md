@@ -43,3 +43,35 @@ Tone: the product feels unusable / forced right now — capability exists under 
 - Dev server stopped (demo session closed).
 - Phase 3 **backend/feature scope** remains as built; **user-facing quality is explicitly not accepted**.
 - Do **not** jump to Phase 4 rotations until a UX remediation pass is planned/started.
+
+---
+
+## Remediation progress (2026-12-08 / cook pass)
+
+Started a first UX remediation pass. Not “done” — still not product-quality — but these surfaces were cleaned:
+
+| Area | What changed |
+|---|---|
+| **IA / nav** | Bottom tab bar (Train / Plans / Progress / History) + More menu; safe-area; phone-width column |
+| **Home** | Short “Ready to train?” with clear CTAs; no phase badges |
+| **Train / Plans / Progress / History** | Plain titles; Phase 2/3 badges removed; denser list cards; friendlier empty states |
+| **Import** | Preview → Save flow; no parser codes / CLI / commit internals in the UI |
+| **Onboarding** | Progress bar, larger taps, clearer step questions & CTAs |
+| **Session runner** | Simpler copy; bigger Log / Finish buttons; “Finish workout” instead of prescribed jargon |
+| **Catalog / workout detail / variants** | npm CLI, mono URLs, raw location/slug lines stripped |
+
+Still rough / open: further onboarding shortening, import trust cues, session density on small phones.
+
+### Date / suggestion bug (2026-12-10)
+
+User: Wed planned as Chest/Triceps but history says Wed=Cardio; Thu should be Shoulders, Back.
+Causes: Postgres UTC `current_date` vs ET calendar; suggestions ignored weekday habits (PPL-only).
+Fix: weekday-history suggestions + ET “today”; cleared stale Wed planned Chest/Triceps.
+
+### Visual polish cook (2026-12-10)
+
+- Atmospheric page background (teal/slate wash + light grain)
+- Shared `.surface` / `.btn-primary` chrome
+- Home is brand-first (“Workout” hero) with glass panel + typographic stats
+- Train / Plans / History / Import / Onboarding / Progress use the same surface language
+- Still responsive: phone bottom tabs, desktop top nav + wider grids

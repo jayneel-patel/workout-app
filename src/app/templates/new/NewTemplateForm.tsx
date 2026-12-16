@@ -2,6 +2,7 @@
 
 import { useRouter } from "next/navigation";
 import { useEffect, useState, useTransition } from "react";
+import { newClientId } from "@/lib/id";
 
 type CatalogExercise = { id: string; name: string; uses: number };
 type VariantRow = { id: string; name: string; implement: string | null; angle: string | null };
@@ -17,7 +18,7 @@ type DraftRow = {
 
 function emptyRow(exercises: CatalogExercise[]): DraftRow {
   return {
-    key: crypto.randomUUID(),
+    key: newClientId(),
     exerciseId: exercises[0]?.id ?? "",
     variantId: "",
     defaultSets: "3",
@@ -208,7 +209,7 @@ export function NewTemplateForm({ exercises }: { exercises: CatalogExercise[] })
       <button
         type="submit"
         disabled={pending || !exercises.length}
-        className="inline-flex items-center rounded-md bg-[var(--accent)] px-4 py-2.5 text-sm font-medium text-white disabled:opacity-60"
+        className="inline-flex items-center rounded-md bg-[var(--accent)] px-4 py-2.5 text-sm font-medium text-[var(--on-accent)] disabled:opacity-60"
       >
         {pending ? "Saving…" : "Save template"}
       </button>

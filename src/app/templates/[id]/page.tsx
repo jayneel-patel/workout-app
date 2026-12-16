@@ -30,7 +30,7 @@ export default async function TemplateDetailPage({
     <div className="space-y-8">
       <div className="space-y-3">
         <Link href="/templates" className="text-sm text-[var(--accent)] hover:underline">
-          ← Templates
+          ← Plans
         </Link>
         <div className="flex flex-wrap items-start justify-between gap-4">
           <div>

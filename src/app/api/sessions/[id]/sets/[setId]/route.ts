@@ -1,0 +1,40 @@
+import { NextResponse } from "next/server";
+import { withClient } from "@/lib/db/client";
+import { LOCAL_SEED_USER_ID } from "@/lib/db/seed";
+import { updateSessionSet } from "@/lib/sessions/logSet";
+
+export const dynamic = "force-dynamic";
+
+export async function PATCH(
+  req: Request,
+  ctx: { params: Promise<{ id: string; setId: string }> },
+) {
+  const { setId } = await ctx.params;
+  let body: {
+    weight?: number | null;
+    reps?: number | null;
+    weightUnit?: "lb" | "kg" | "stack_index" | "plate_count" | "unresolved";
+    weightKind?: "external" | "bodyweight" | "added" | "unknown";
+  };
+  try {
+    body = await req.json();
+  } catch {
+    return NextResponse.json({ error: "Invalid JSON" }, { status: 400 });
+  }
+
+  try {
+    const result = await withClient((client) =>
+      updateSessionSet(client, LOCAL_SEED_USER_ID, {
+        setId,
+        weight: body.weight,
+        reps: body.reps,
+        weightUnit: body.weightUnit,
+        weightKind: body.weightKind,
+      }),
+    );
+    return NextResponse.json(result);
+  } catch (err) {
+    const message = err instanceof Error ? err.message : "Failed to update set";
+    return NextResponse.json({ error: message }, { status: 400 });
+  }
+}

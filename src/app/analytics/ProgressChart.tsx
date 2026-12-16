@@ -51,7 +51,7 @@ export function ProgressChart({
               onClick={() => setMetric(id)}
               className={`rounded-md px-2 py-1 text-[11px] font-medium transition ${
                 metric === id
-                  ? "bg-[var(--accent)] text-white"
+                  ? "bg-[var(--accent)] text-[var(--on-accent)]"
                   : "border border-[var(--line)] text-[var(--ink-muted)] hover:border-[var(--accent)]"
               }`}
             >
@@ -77,6 +77,7 @@ export function ProgressChart({
                 border: "1px solid var(--line)",
                 borderRadius: 8,
                 fontSize: 12,
+                color: "var(--ink)",
               }}
             />
             <Legend wrapperStyle={{ fontSize: 12 }} />

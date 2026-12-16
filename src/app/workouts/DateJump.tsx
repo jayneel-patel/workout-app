@@ -23,18 +23,15 @@ export function DateJump({ defaultDate }: { defaultDate?: string }) {
           type="date"
           value={date}
           onChange={(e) => setDate(e.target.value)}
-          className="block rounded-md border border-[var(--line)] bg-[var(--bg-elevated)] px-3 py-2 text-[var(--ink)] outline-none focus:border-[var(--accent)]"
+          className="block min-h-[44px] rounded-xl border border-[var(--line)] bg-[var(--bg-elevated)] px-3 py-2 text-[var(--ink)] outline-none focus:border-[var(--accent)]"
         />
       </label>
       <button
         type="submit"
-        className="inline-flex items-center rounded-md bg-[var(--accent)] px-4 py-2.5 text-sm font-medium text-white"
+        className="inline-flex min-h-[44px] items-center rounded-xl bg-[var(--accent)] px-4 text-sm font-semibold text-[var(--on-accent)]"
       >
         Open
       </button>
-      <p className="w-full text-xs text-[var(--ink-muted)]">
-        Or type the URL directly: <span className="font-mono">/workouts/YYYY-MM-DD</span>
-      </p>
     </form>
   );
 }

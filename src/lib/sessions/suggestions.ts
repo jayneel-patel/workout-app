@@ -156,7 +156,7 @@ async function latestSet(
      WHERE w.user_id = $1::uuid
        AND we.exercise_id = $2::uuid
        AND w.performed_on >= $3::date
-       AND w.status NOT IN ('planned', 'skipped')
+       AND w.status NOT IN ('planned', 'skipped', 'in_progress')
        AND ws.segment_kind IN ('main', 'continuation')
        AND ws.excluded_from_strength = false
        AND ws.reps IS NOT NULL

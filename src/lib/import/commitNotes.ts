@@ -345,6 +345,17 @@ async function commitWithClient(client: pg.PoolClient, input: CommitNotesInput):
     workoutsCreated++;
     if (plan.fingerprint) existingFingerprints.add(plan.fingerprint);
 
+    // Drop any Train drafts for this day — import is the published record.
+    await client.query(
+      `UPDATE workouts
+       SET status = 'skipped', counts_toward_rotation = false, updated_at = now()
+       WHERE user_id = $1::uuid
+         AND performed_on = $2::date
+         AND id <> $3::uuid
+         AND status IN ('planned', 'in_progress')`,
+      [input.userId, date, workoutId],
+    );
+
     await client.query(`UPDATE raw_import_records SET workout_id = $1::uuid, updated_at = now() WHERE id = $2::uuid`, [
       workoutId,
       recordId,

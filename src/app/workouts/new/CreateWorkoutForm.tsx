@@ -2,6 +2,7 @@
 
 import { useRouter } from "next/navigation";
 import { useEffect, useState, useTransition } from "react";
+import { newClientId } from "@/lib/id";
 
 type CatalogExercise = { id: string; name: string; uses: number };
 type VariantRow = {
@@ -32,7 +33,7 @@ const ANGLES = ["", "flat", "incline", "decline"];
 function emptyBlock(exercises: CatalogExercise[]): DraftBlock {
   const first = exercises[0];
   return {
-    key: crypto.randomUUID(),
+    key: newClientId(),
     exerciseId: first?.id ?? "",
     variantId: "",
     customSetup: false,
@@ -219,7 +220,7 @@ export function CreateWorkoutForm({
                   type="button"
                   className={`rounded-md px-2.5 py-1 text-[11px] font-medium ${
                     !b.customSetup
-                      ? "bg-[var(--accent)] text-white"
+                      ? "bg-[var(--accent)] text-[var(--on-accent)]"
                       : "border border-[var(--line)] text-[var(--ink-muted)]"
                   }`}
                   onClick={() => updateBlock(b.key, { customSetup: false })}
@@ -230,7 +231,7 @@ export function CreateWorkoutForm({
                   type="button"
                   className={`rounded-md px-2.5 py-1 text-[11px] font-medium ${
                     b.customSetup
-                      ? "bg-[var(--accent)] text-white"
+                      ? "bg-[var(--accent)] text-[var(--on-accent)]"
                       : "border border-[var(--line)] text-[var(--ink-muted)]"
                   }`}
                   onClick={() => updateBlock(b.key, { customSetup: true, variantId: "" })}
@@ -322,7 +323,7 @@ export function CreateWorkoutForm({
           type="button"
           disabled={pending || !blocks.length}
           onClick={submit}
-          className="rounded-md bg-[var(--accent)] px-4 py-2 text-sm font-medium text-white disabled:opacity-50"
+          className="rounded-md bg-[var(--accent)] px-4 py-2 text-sm font-medium text-[var(--on-accent)] disabled:opacity-50"
         >
           {pending ? "Saving…" : "Create workout"}
         </button>

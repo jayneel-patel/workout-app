@@ -29,7 +29,21 @@ export default async function SessionSetupPage({
         if (variants[ex.exerciseId]) continue;
         variants[ex.exerciseId] = await listVariantsForExercise(client, LOCAL_SEED_USER_ID, ex.exerciseId);
       }
-      return { template, variants };
+      const { rows: catalogRows } = await client.query<{ id: string; name: string; uses: string }>(
+        `SELECT e.id::text, e.canonical_name AS name, count(we.id)::text AS uses
+         FROM exercises e
+         LEFT JOIN workout_exercises we ON we.exercise_id = e.id
+         WHERE e.user_id = $1::uuid AND e.archived_at IS NULL
+         GROUP BY e.id
+         ORDER BY count(we.id) DESC, lower(e.canonical_name)
+         LIMIT 120`,
+        [LOCAL_SEED_USER_ID],
+      );
+      return {
+        template,
+        variants,
+        catalog: catalogRows.map((r) => ({ id: r.id, name: r.name, uses: Number(r.uses) })),
+      };
     }),
   );
 
@@ -38,27 +52,25 @@ export default async function SessionSetupPage({
   }
   if (!result.data) notFound();
 
-  const { template, variants } = result.data;
+  const { template, variants, catalog } = result.data;
 
   return (
     <div className="space-y-8">
       <div className="space-y-3">
         <Link href="/templates" className="text-sm text-[var(--accent)] hover:underline">
-          ← Templates
+          ← Plans
         </Link>
-        <p className="font-[family-name:var(--font-sora)] text-xs font-semibold uppercase tracking-[0.2em] text-[var(--accent)]">
-          Phase 3
-        </p>
         <h1 className="font-[family-name:var(--font-sora)] text-3xl font-semibold tracking-tight text-[var(--ink)]">
-          Start · {template.name}
+          {template.name}
         </h1>
-        <p className="max-w-2xl text-sm text-[var(--ink-muted)]">
-          Confirm setups for today (incline dumbbell, MAG Short, …). Leave as template default or pick Any.
+        <p className="max-w-md text-sm text-[var(--ink-muted)]">
+          Add or remove moves for today, pick setups if you want, then start — you can still change the plan mid-workout.
         </p>
       </div>
 
       <SessionSetupForm
         templateId={template.id}
+        catalog={catalog}
         exercises={template.exercises.map((ex) => ({
           templateExerciseId: ex.id,
           position: ex.position,
@@ -67,6 +79,9 @@ export default async function SessionSetupPage({
           variantId: ex.variantId,
           variantName: ex.variantName,
           variants: variants[ex.exerciseId] ?? [],
+          defaultSets: ex.defaultSets,
+          targetRepsMin: ex.targetRepsMin,
+          targetRepsMax: ex.targetRepsMax,
         }))}
       />
     </div>

@@ -1,3 +1,4 @@
+import { todayIso } from "../workouts/paths";
 import { detectPersonalRecords } from "./records";
 import { comparabilityKey, type PlateauFlag, type StrengthPoint } from "./types";
 
@@ -17,7 +18,7 @@ export interface PlateauOptions {
 export function detectPlateaus(points: StrengthPoint[], opts: PlateauOptions = {}): PlateauFlag[] {
   const minDays = opts.minDays ?? 42;
   const minSessions = opts.minSessions ?? 3;
-  const asOf = opts.asOf ?? new Date().toISOString().slice(0, 10);
+  const asOf = opts.asOf ?? todayIso();
 
   const prs = detectPersonalRecords(points).filter((r) => r.kind === "weight" || r.kind === "e1rm");
   const lastPr = new Map<string, { on: string; value: number; kind: "weight" | "e1rm"; unit: string | null; meta: StrengthPoint }>();

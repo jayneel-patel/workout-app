@@ -34,11 +34,32 @@ export function parseWorkoutParam(param: string):
   return { kind: "date", performedOn, sessionOrdinal };
 }
 
-export function todayIso(timeZone = "America/New_York"): string {
+export const DEFAULT_USER_TIMEZONE = "America/New_York";
+
+/** Calendar date in the user's timezone — never UTC midnight (which flips early evening ET). */
+export function todayIso(timeZone = DEFAULT_USER_TIMEZONE): string {
   return new Intl.DateTimeFormat("en-CA", {
     timeZone,
     year: "numeric",
     month: "2-digit",
     day: "2-digit",
   }).format(new Date());
+}
+
+/** Add calendar days to an ISO date without timezone drift. */
+export function addDaysIso(iso: string, delta: number): string {
+  const d = new Date(`${iso.slice(0, 10)}T12:00:00Z`);
+  d.setUTCDate(d.getUTCDate() + delta);
+  return d.toISOString().slice(0, 10);
+}
+
+/** 0=Sun … 6=Sat for a calendar ISO date (matches Postgres `extract(dow …)`). */
+export function isoWeekday(iso: string): number {
+  return new Date(`${iso.slice(0, 10)}T12:00:00Z`).getUTCDay();
+}
+
+const WEEKDAY_NAMES = ["Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"] as const;
+
+export function isoWeekdayName(iso: string): string {
+  return WEEKDAY_NAMES[isoWeekday(iso)] ?? "Today";
 }

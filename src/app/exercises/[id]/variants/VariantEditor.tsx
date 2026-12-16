@@ -18,11 +18,9 @@ const ANGLES = ["", "flat", "incline", "decline"];
 
 export function VariantEditor({
   exerciseId,
-  exerciseSlug,
   variants: initial,
 }: {
   exerciseId: string;
-  exerciseSlug: string;
   variants: VariantRow[];
 }) {
   const router = useRouter();
@@ -162,7 +160,7 @@ export function VariantEditor({
                       type="button"
                       disabled={pending}
                       onClick={save}
-                      className="rounded-md bg-[var(--accent)] px-3 py-1.5 text-sm font-medium text-white disabled:opacity-50"
+                      className="rounded-md bg-[var(--accent)] px-3 py-1.5 text-sm font-medium text-[var(--on-accent)] disabled:opacity-50"
                     >
                       {pending ? "Saving…" : "Save"}
                     </button>
@@ -180,10 +178,7 @@ export function VariantEditor({
           );
         })}
       </ul>
-      {error ? <p className="text-sm text-red-600">{error}</p> : null}
-      <p className="text-xs text-[var(--ink-muted)]">
-        Exercise slug: <span className="font-mono">{exerciseSlug}</span>
-      </p>
+      {error ? <p className="text-sm text-[var(--danger)]">{error}</p> : null}
     </div>
   );
 }

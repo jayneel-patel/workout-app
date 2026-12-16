@@ -24,16 +24,12 @@ export default async function NewTemplatePage() {
 
   return (
     <div className="space-y-8">
-      <div className="space-y-3">
-        <p className="font-[family-name:var(--font-sora)] text-xs font-semibold uppercase tracking-[0.2em] text-[var(--accent)]">
-          Phase 3
-        </p>
+      <div className="space-y-2">
         <h1 className="font-[family-name:var(--font-sora)] text-3xl font-semibold tracking-tight text-[var(--ink)]">
-          New template
+          New plan
         </h1>
-        <p className="max-w-2xl text-sm text-[var(--ink-muted)]">
-          Pick movements, optional setup (incline dumbbell, MAG Short, …), and target sets/reps. Leave setup blank to
-          decide at session time.
+        <p className="max-w-md text-sm text-[var(--ink-muted)]">
+          Choose exercises, optional machine setups, and target sets/reps. You can pick setups when you start too.
         </p>
       </div>
 

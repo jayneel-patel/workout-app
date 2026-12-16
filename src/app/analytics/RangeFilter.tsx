@@ -85,7 +85,7 @@ export function RangeFilter({
             }
             className={`rounded-md px-3 py-1.5 text-xs font-medium transition ${
               preset === p.id
-                ? "bg-[var(--accent)] text-white"
+                ? "bg-[var(--accent)] text-[var(--on-accent)]"
                 : "border border-[var(--line)] bg-[var(--bg-elevated)] text-[var(--ink-muted)] hover:border-[var(--accent)]"
             }`}
           >
@@ -107,7 +107,7 @@ export function RangeFilter({
             }
             className={`rounded-md px-2.5 py-1 text-[11px] font-medium transition ${
               (muscle ?? "all") === m
-                ? "bg-[var(--accent-deep)] text-white"
+                ? "bg-[var(--accent-deep)] text-[var(--on-accent)]"
                 : "border border-[var(--line)] text-[var(--ink-muted)] hover:border-[var(--accent)]"
             }`}
           >

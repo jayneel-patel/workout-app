@@ -28,6 +28,8 @@ const GOALS: { id: TrainingGoal; label: string }[] = [
   { id: "fat_loss", label: "Fat loss / conditioning" },
 ];
 
+const STEPS = ["You", "Body", "Gym", "Goals", "Starts"];
+
 export function OnboardingForm({
   initial,
 }: {
@@ -98,7 +100,7 @@ export function OnboardingForm({
       });
       const data = await res.json();
       if (!res.ok) {
-        setError(data.error ?? "Preview failed");
+        setError(data.error ?? "Couldn’t estimate loads");
         return;
       }
       setPreview(data.startingLoads ?? []);
@@ -116,7 +118,7 @@ export function OnboardingForm({
       });
       const data = await res.json();
       if (!res.ok) {
-        setError(data.error ?? "Save failed");
+        setError(data.error ?? "Couldn’t save");
         return;
       }
       const seeded = data.templates?.created?.length ?? 0;
@@ -126,32 +128,31 @@ export function OnboardingForm({
   }
 
   return (
-    <div className="space-y-8">
-      <div className="flex flex-wrap gap-2 text-xs text-[var(--ink-muted)]">
-        {["You", "Body", "Gym", "Goals", "Starts"].map((label, i) => (
-          <span
-            key={label}
-            className={`rounded-md px-2.5 py-1 ${
-              step === i ? "bg-[var(--accent)] text-white" : "border border-[var(--line)]"
-            }`}
-          >
-            {label}
-          </span>
-        ))}
+    <div className="space-y-6">
+      <div className="space-y-2">
+        <div className="flex h-1.5 overflow-hidden rounded-full bg-[var(--line)]">
+          <div
+            className="rounded-full bg-[var(--accent)] transition-all"
+            style={{ width: `${((step + 1) / STEPS.length) * 100}%` }}
+          />
+        </div>
+        <p className="text-xs text-[var(--ink-muted)]">
+          Step {step + 1} of {STEPS.length} · {STEPS[step]}
+        </p>
       </div>
 
       {step === 0 ? (
         <section className="space-y-4">
           <h2 className="font-[family-name:var(--font-sora)] text-xl font-semibold text-[var(--ink)]">
-            Experience
+            How experienced are you?
           </h2>
-          <label className="block space-y-1 text-sm">
-            <span className="text-[var(--ink-muted)]">Display name</span>
+          <label className="block space-y-1.5 text-sm">
+            <span className="text-[var(--ink-muted)]">Name (optional)</span>
             <input
               value={displayName}
               onChange={(e) => setDisplayName(e.target.value)}
-              className="block w-full max-w-md rounded-md border border-[var(--line)] bg-[var(--bg-elevated)] px-3 py-2 text-[var(--ink)]"
-              placeholder="Optional"
+              className="block w-full min-h-[48px] rounded-xl border border-[var(--line)] bg-[var(--bg-elevated)] px-3 py-2 text-[var(--ink)]"
+              placeholder="What should we call you?"
             />
           </label>
           <div className="grid gap-2 sm:grid-cols-2">
@@ -160,10 +161,10 @@ export function OnboardingForm({
                 key={e.id}
                 type="button"
                 onClick={() => setExperience(e.id)}
-                className={`rounded-md border px-4 py-3 text-left text-sm transition ${
+                className={`min-h-[64px] rounded-xl border px-4 py-3 text-left text-sm transition ${
                   experience === e.id
-                    ? "border-[var(--accent)] bg-[var(--accent)]/10 text-[var(--ink)]"
-                    : "border-[var(--line)] text-[var(--ink-muted)] hover:border-[var(--accent)]"
+                    ? "border-[var(--accent)] bg-[var(--accent-soft)] text-[var(--ink)]"
+                    : "border-[var(--line)] text-[var(--ink-muted)]"
                 }`}
               >
                 <span className="font-medium text-[var(--ink)]">{e.label}</span>
@@ -183,9 +184,9 @@ export function OnboardingForm({
                 key={id}
                 type="button"
                 onClick={() => setSex(id)}
-                className={`rounded-md px-3 py-1.5 text-xs font-medium ${
+                className={`min-h-[44px] rounded-xl px-4 text-sm font-medium ${
                   sex === id
-                    ? "bg-[var(--accent-deep)] text-white"
+                    ? "bg-[var(--accent-deep)] text-[var(--on-accent)]"
                     : "border border-[var(--line)] text-[var(--ink-muted)]"
                 }`}
               >
@@ -199,19 +200,23 @@ export function OnboardingForm({
       {step === 1 ? (
         <section className="space-y-4">
           <h2 className="font-[family-name:var(--font-sora)] text-xl font-semibold text-[var(--ink)]">
-            Body
+            A few body basics
           </h2>
+          <p className="text-sm text-[var(--ink-muted)]">
+            Only used to guess first-session weights when you have no history.
+          </p>
           <div className="flex flex-wrap items-end gap-3">
-            <label className="space-y-1 text-sm">
+            <label className="space-y-1.5 text-sm">
               <span className="text-[var(--ink-muted)]">Body weight</span>
               <input
                 type="number"
+                inputMode="decimal"
                 min={1}
                 step="any"
                 required
                 value={bodyWeight}
                 onChange={(e) => setBodyWeight(e.target.value)}
-                className="block w-28 rounded-md border border-[var(--line)] bg-[var(--bg-elevated)] px-3 py-2 text-[var(--ink)]"
+                className="block w-28 min-h-[48px] rounded-xl border border-[var(--line)] bg-[var(--bg-elevated)] px-3 py-2 text-[var(--ink)]"
               />
             </label>
             <div className="flex gap-1 pb-0.5">
@@ -220,9 +225,9 @@ export function OnboardingForm({
                   key={u}
                   type="button"
                   onClick={() => setBodyWeightUnit(u)}
-                  className={`rounded-md px-3 py-2 text-xs font-medium ${
+                  className={`min-h-[48px] rounded-xl px-4 text-sm font-medium ${
                     bodyWeightUnit === u
-                      ? "bg-[var(--accent)] text-white"
+                      ? "bg-[var(--accent)] text-[var(--on-accent)]"
                       : "border border-[var(--line)] text-[var(--ink-muted)]"
                   }`}
                 >
@@ -230,38 +235,37 @@ export function OnboardingForm({
                 </button>
               ))}
             </div>
-            <label className="space-y-1 text-sm">
-              <span className="text-[var(--ink-muted)]">Height (cm)</span>
+            <label className="space-y-1.5 text-sm">
+              <span className="text-[var(--ink-muted)]">Height (cm, optional)</span>
               <input
                 type="number"
+                inputMode="decimal"
                 min={1}
                 step="any"
                 value={heightCm}
                 onChange={(e) => setHeightCm(e.target.value)}
-                className="block w-28 rounded-md border border-[var(--line)] bg-[var(--bg-elevated)] px-3 py-2 text-[var(--ink)]"
+                className="block w-28 min-h-[48px] rounded-xl border border-[var(--line)] bg-[var(--bg-elevated)] px-3 py-2 text-[var(--ink)]"
               />
             </label>
-            <label className="space-y-1 text-sm">
-              <span className="text-[var(--ink-muted)]">Age</span>
+            <label className="space-y-1.5 text-sm">
+              <span className="text-[var(--ink-muted)]">Age (optional)</span>
               <input
                 type="number"
+                inputMode="numeric"
                 min={1}
                 value={ageYears}
                 onChange={(e) => setAgeYears(e.target.value)}
-                className="block w-20 rounded-md border border-[var(--line)] bg-[var(--bg-elevated)] px-3 py-2 text-[var(--ink)]"
+                className="block w-24 min-h-[48px] rounded-xl border border-[var(--line)] bg-[var(--bg-elevated)] px-3 py-2 text-[var(--ink)]"
               />
             </label>
           </div>
-          <p className="text-xs text-[var(--ink-muted)]">
-            Used only to estimate first-session loads when you have no history. You can change these later.
-          </p>
         </section>
       ) : null}
 
       {step === 2 ? (
         <section className="space-y-4">
           <h2 className="font-[family-name:var(--font-sora)] text-xl font-semibold text-[var(--ink)]">
-            Equipment
+            What do you train with?
           </h2>
           <div className="flex flex-wrap gap-2">
             {EQUIPMENT.map((e) => (
@@ -269,9 +273,9 @@ export function OnboardingForm({
                 key={e.id}
                 type="button"
                 onClick={() => toggleEquipment(e.id)}
-                className={`rounded-md px-3 py-2 text-sm ${
+                className={`min-h-[44px] rounded-xl px-4 text-sm ${
                   equipment.includes(e.id)
-                    ? "bg-[var(--accent)] text-white"
+                    ? "bg-[var(--accent)] text-[var(--on-accent)]"
                     : "border border-[var(--line)] text-[var(--ink-muted)]"
                 }`}
               >
@@ -285,7 +289,7 @@ export function OnboardingForm({
       {step === 3 ? (
         <section className="space-y-4">
           <h2 className="font-[family-name:var(--font-sora)] text-xl font-semibold text-[var(--ink)]">
-            Goals
+            Goals & schedule
           </h2>
           <div className="flex flex-wrap gap-2">
             {GOALS.map((g) => (
@@ -293,9 +297,9 @@ export function OnboardingForm({
                 key={g.id}
                 type="button"
                 onClick={() => setGoal(g.id)}
-                className={`rounded-md px-3 py-2 text-sm ${
+                className={`min-h-[44px] rounded-xl px-4 text-sm ${
                   goal === g.id
-                    ? "bg-[var(--accent)] text-white"
+                    ? "bg-[var(--accent)] text-[var(--on-accent)]"
                     : "border border-[var(--line)] text-[var(--ink-muted)]"
                 }`}
               >
@@ -303,26 +307,27 @@ export function OnboardingForm({
               </button>
             ))}
           </div>
-          <label className="block max-w-xs space-y-1 text-sm">
+          <label className="block max-w-xs space-y-1.5 text-sm">
             <span className="text-[var(--ink-muted)]">Days per week</span>
             <input
               type="number"
+              inputMode="numeric"
               min={1}
               max={7}
               value={daysPerWeek}
               onChange={(e) => setDaysPerWeek(e.target.value)}
-              className="block w-24 rounded-md border border-[var(--line)] bg-[var(--bg-elevated)] px-3 py-2 text-[var(--ink)]"
+              className="block w-24 min-h-[48px] rounded-xl border border-[var(--line)] bg-[var(--bg-elevated)] px-3 py-2 text-[var(--ink)]"
             />
           </label>
           <div className="space-y-2">
-            <p className="text-sm text-[var(--ink-muted)]">How should session titles read?</p>
-            <div className="flex flex-wrap gap-2">
+            <p className="text-sm text-[var(--ink-muted)]">How should workout titles look?</p>
+            <div className="flex flex-col gap-2 sm:flex-row">
               <button
                 type="button"
                 onClick={() => setSessionTitleStyle("ppl")}
-                className={`rounded-md px-3 py-2 text-sm ${
+                className={`min-h-[48px] flex-1 rounded-xl px-4 text-sm ${
                   sessionTitleStyle === "ppl"
-                    ? "bg-[var(--accent)] text-white"
+                    ? "bg-[var(--accent)] text-[var(--on-accent)]"
                     : "border border-[var(--line)] text-[var(--ink-muted)]"
                 }`}
               >
@@ -331,13 +336,13 @@ export function OnboardingForm({
               <button
                 type="button"
                 onClick={() => setSessionTitleStyle("muscle_list")}
-                className={`rounded-md px-3 py-2 text-sm ${
+                className={`min-h-[48px] flex-1 rounded-xl px-4 text-sm ${
                   sessionTitleStyle === "muscle_list"
-                    ? "bg-[var(--accent)] text-white"
+                    ? "bg-[var(--accent)] text-[var(--on-accent)]"
                     : "border border-[var(--line)] text-[var(--ink-muted)]"
                 }`}
               >
-                Muscle groups (Chest, Triceps)
+                Muscle groups
               </button>
             </div>
           </div>
@@ -347,16 +352,15 @@ export function OnboardingForm({
       {step === 4 ? (
         <section className="space-y-4">
           <h2 className="font-[family-name:var(--font-sora)] text-xl font-semibold text-[var(--ink)]">
-            Starting estimates
+            Suggested starting weights
           </h2>
           <p className="text-sm text-[var(--ink-muted)]">
-            Conservative openers for when you have no logged history. Live sessions still adapt after set 1 — these are
-            only a launchpad.
+            Conservative openers for when you have no history. Live workouts still adapt after your first set.
           </p>
           {preview?.length ? (
-            <ul className="divide-y divide-[var(--line)]/70 text-sm">
+            <ul className="divide-y divide-[var(--line)] overflow-hidden rounded-xl border border-[var(--line)] bg-[var(--bg-elevated)] text-sm">
               {preview.map((p) => (
-                <li key={p.family} className="flex justify-between gap-3 py-2">
+                <li key={p.family} className="flex justify-between gap-3 px-4 py-3">
                   <span className="text-[var(--ink)]">{p.label.split(" · ")[0]}</span>
                   <span className="tabular-nums text-[var(--ink-muted)]">
                     {p.weight > 0 ? `${p.weight}${p.weightUnit}` : "BW"} × {p.reps}
@@ -365,20 +369,22 @@ export function OnboardingForm({
               ))}
             </ul>
           ) : (
-            <p className="text-sm text-[var(--ink-muted)]">No loads matched your equipment — go back and add more.</p>
+            <p className="text-sm text-[var(--ink-muted)]">
+              Nothing matched your equipment — go back and add more options.
+            </p>
           )}
         </section>
       ) : null}
 
-      {error ? <p className="text-sm text-red-600">{error}</p> : null}
+      {error ? <p className="text-sm text-[var(--danger)]">{error}</p> : null}
 
-      <div className="flex flex-wrap gap-3">
+      <div className="flex flex-col gap-2 sm:flex-row sm:flex-wrap">
         {step > 0 ? (
           <button
             type="button"
             disabled={pending}
             onClick={() => setStep((s) => s - 1)}
-            className="rounded-md border border-[var(--line)] px-4 py-2.5 text-sm text-[var(--ink)]"
+            className="btn-secondary"
           >
             Back
           </button>
@@ -388,7 +394,7 @@ export function OnboardingForm({
             type="button"
             disabled={pending || (step === 1 && !(Number(bodyWeight) > 0))}
             onClick={() => setStep((s) => s + 1)}
-            className="rounded-md bg-[var(--accent)] px-4 py-2.5 text-sm font-medium text-white disabled:opacity-60"
+            className="btn-primary disabled:opacity-60 sm:min-w-[8rem]"
           >
             Continue
           </button>
@@ -398,9 +404,9 @@ export function OnboardingForm({
             type="button"
             disabled={pending || equipment.length === 0}
             onClick={runPreview}
-            className="rounded-md bg-[var(--accent)] px-4 py-2.5 text-sm font-medium text-white disabled:opacity-60"
+            className="btn-primary disabled:opacity-60 sm:min-w-[10rem]"
           >
-            {pending ? "Estimating…" : "Preview starting loads"}
+            {pending ? "Estimating…" : "See starting weights"}
           </button>
         ) : null}
         {step === 4 ? (
@@ -408,9 +414,9 @@ export function OnboardingForm({
             type="button"
             disabled={pending}
             onClick={save}
-            className="rounded-md bg-[var(--accent)] px-4 py-2.5 text-sm font-medium text-white disabled:opacity-60"
+            className="btn-primary disabled:opacity-60 sm:min-w-[10rem]"
           >
-            {pending ? "Saving…" : "Save & continue"}
+            {pending ? "Saving…" : "Save & go to plans"}
           </button>
         ) : null}
       </div>

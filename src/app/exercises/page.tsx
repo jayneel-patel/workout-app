@@ -17,18 +17,13 @@ export default async function ExercisesPage() {
   );
 
   return (
-    <div className="space-y-10">
-      <div className="space-y-3">
-        <p className="font-[family-name:var(--font-sora)] text-xs font-semibold uppercase tracking-[0.2em] text-[var(--accent)]">
-          Catalog
-        </p>
+    <div className="space-y-8">
+      <div className="space-y-2">
         <h1 className="font-[family-name:var(--font-sora)] text-3xl font-semibold tracking-tight text-[var(--ink)]">
           Exercises
         </h1>
-        <p className="max-w-2xl text-sm leading-relaxed text-[var(--ink-muted)]">
-          Curl techniques (hammer, preacher, bayesian…) live as variants under Curl. Leg Curl stays separate
-          (hamstrings). Edit setups on each exercise’s variants page — run{" "}
-          <span className="font-mono text-[11px]">npm run catalog:regroup</span> after imports.
+        <p className="max-w-xl text-sm leading-relaxed text-[var(--ink-muted)]">
+          Your movements and setups. Tap one to edit how you train it (incline, dumbbell, cable, …).
         </p>
       </div>
 
@@ -36,85 +31,60 @@ export default async function ExercisesPage() {
         <p className="text-sm text-[var(--ink-muted)]">{result.error}</p>
       ) : (
         <>
-          <section className="space-y-4">
-            <h2 className="font-[family-name:var(--font-sora)] text-xl font-semibold text-[var(--ink)]">
-              Merge proposals ({result.data.proposals.length})
-            </h2>
-            {result.data.proposals.length === 0 ? (
-              <p className="text-sm text-[var(--ink-muted)]">No high/medium proposals right now.</p>
-            ) : (
-              <ul className="space-y-5">
-                {result.data.proposals.slice(0, 40).map((p) => (
-                  <li key={p.memberIds.join("-")} className="border-t border-[var(--line)] pt-4">
-                    <p className="text-xs uppercase tracking-[0.14em] text-[var(--ink-muted)]">
-                      {p.confidence} · {p.reason}
-                    </p>
-                    <p className="mt-1 text-sm text-[var(--ink-muted)]">{p.note}</p>
-                    <ul className="mt-2 space-y-1 text-sm">
+          {result.data.proposals.length > 0 ? (
+            <section className="space-y-3 rounded-xl border border-[var(--line)] bg-[var(--bg-elevated)] p-4">
+              <h2 className="font-[family-name:var(--font-sora)] text-lg font-semibold text-[var(--ink)]">
+                Possible duplicates
+              </h2>
+              <p className="text-xs text-[var(--ink-muted)]">
+                Review these later if two names look like the same lift. Nothing merges automatically.
+              </p>
+              <ul className="space-y-4">
+                {result.data.proposals.slice(0, 8).map((p) => (
+                  <li key={p.memberIds.join("-")} className="border-t border-[var(--line)]/70 pt-3 text-sm">
+                    <p className="text-[var(--ink-muted)]">{p.note}</p>
+                    <ul className="mt-2 space-y-1">
                       {p.members.map((m) => (
-                        <li key={m.id} className={m.id === p.keepId ? "font-medium text-[var(--ink)]" : "text-[var(--ink-muted)]"}>
-                          {m.id === p.keepId ? "keep · " : "merge · "}
+                        <li
+                          key={m.id}
+                          className={m.id === p.keepId ? "font-medium text-[var(--ink)]" : "text-[var(--ink-muted)]"}
+                        >
                           {m.canonicalName}{" "}
                           <span className="tabular-nums opacity-70">({m.uses})</span>
                         </li>
                       ))}
                     </ul>
-                    <p className="mt-2 font-mono text-[11px] text-[var(--ink-muted)] break-all">
-                      npm run exercises:merge -- --keep {p.keepId} --merge{" "}
-                      {p.memberIds.filter((id) => id !== p.keepId).join(",")}
-                    </p>
                   </li>
                 ))}
               </ul>
-            )}
-          </section>
+            </section>
+          ) : null}
 
-          <section className="space-y-4">
-            <h2 className="font-[family-name:var(--font-sora)] text-xl font-semibold text-[var(--ink)]">
-              Top exercises ({result.data.exercises.length} total)
+          <section className="space-y-1">
+            <h2 className="mb-2 font-[family-name:var(--font-sora)] text-lg font-semibold text-[var(--ink)]">
+              All exercises
             </h2>
-            <ul className="divide-y divide-[var(--line)]/70">
+            <ul className="divide-y divide-[var(--line)] overflow-hidden rounded-xl border border-[var(--line)] bg-[var(--bg-elevated)]">
               {result.data.exercises.slice(0, 50).map((e) => (
-                <li key={e.id} className="flex flex-wrap items-baseline justify-between gap-2 py-3 text-sm">
-                  <div className="min-w-0">
-                    <p className="text-[var(--ink)]">
-                      <Link
-                        href={`/exercises/${exerciseSlug(e.canonicalName)}/variants`}
-                        className="hover:text-[var(--accent)]"
-                      >
-                        {e.canonicalName}
-                      </Link>
-                    </p>
-                    {e.variants.length > 0 ? (
-                      <p className="mt-0.5 text-xs text-[var(--accent-deep)]">
-                        {e.variants.slice(0, 4).join(" · ")}
-                        {e.variants.length > 4 ? ` · +${e.variants.length - 4} setups` : ""}
-                        {" · "}
-                        <Link
-                          href={`/exercises/${exerciseSlug(e.canonicalName)}/variants`}
-                          className="text-[var(--ink-muted)] hover:text-[var(--accent)]"
-                        >
-                          edit
-                        </Link>
-                      </p>
-                    ) : null}
-                    {e.aliases.length > 1 ? (
-                      <p className="mt-0.5 text-xs text-[var(--ink-muted)]">
-                        aliases: {e.aliases.filter((a) => a !== e.canonicalName).slice(0, 4).join(" · ")}
-                        {e.aliases.length > 5 ? "…" : ""}
-                      </p>
-                    ) : null}
-                  </div>
-                  <div className="text-right text-xs tabular-nums text-[var(--ink-muted)]">
-                    <p>{e.uses} blocks</p>
-                    {!e.inAnalyticsWindow ? (
-                      <p className="mt-0.5 text-[10px] uppercase tracking-[0.12em] text-[var(--ink-muted)]">
-                        pre-2025 only
-                      </p>
-                    ) : e.lastPerformedOn ? (
-                      <p className="mt-0.5 opacity-80">to {e.lastPerformedOn}</p>
-                    ) : null}
-                  </div>
+                <li key={e.id}>
+                  <Link
+                    href={`/exercises/${exerciseSlug(e.canonicalName)}/variants`}
+                    className="flex min-h-[56px] items-center justify-between gap-3 px-4 py-3 active:bg-[var(--accent-soft)]"
+                  >
+                    <div className="min-w-0">
+                      <p className="font-medium text-[var(--ink)]">{e.canonicalName}</p>
+                      {e.variants.length > 0 ? (
+                        <p className="mt-0.5 truncate text-xs text-[var(--ink-muted)]">
+                          {e.variants.slice(0, 3).join(" · ")}
+                          {e.variants.length > 3 ? ` +${e.variants.length - 3}` : ""}
+                        </p>
+                      ) : null}
+                    </div>
+                    <div className="shrink-0 text-right text-xs tabular-nums text-[var(--ink-muted)]">
+                      <p>{e.uses}</p>
+                      {!e.inAnalyticsWindow ? <p className="mt-0.5">older only</p> : null}
+                    </div>
+                  </Link>
                 </li>
               ))}
             </ul>

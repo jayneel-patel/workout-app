@@ -2,7 +2,9 @@ import Link from "next/link";
 import { notFound, redirect } from "next/navigation";
 import { getWorkoutDetail, resolveWorkoutId, tryDb } from "@/lib/db/queries";
 import { LOCAL_SEED_USER_ID } from "@/lib/db/seed";
+import { formatDay } from "@/lib/format/date";
 import { parseWorkoutParam, workoutPath } from "@/lib/workouts/paths";
+import { OpenInTrainButton } from "./OpenInTrainButton";
 
 export const dynamic = "force-dynamic";
 
@@ -38,6 +40,10 @@ export default async function WorkoutDetailPage({ params }: { params: Promise<{ 
   if (!resolved.data) notFound();
 
   const { detail: w, canonical } = resolved.data;
+  // Drafts are Train-only until published.
+  if (w.status === "planned" || w.status === "in_progress") {
+    redirect(`/session/${w.id}`);
+  }
   // Old UUID bookmarks → permanent date URL
   if (parsed.kind === "uuid" && canonical !== `/workouts/${raw}`) {
     redirect(canonical);
@@ -45,30 +51,27 @@ export default async function WorkoutDetailPage({ params }: { params: Promise<{ 
 
   return (
     <div className="space-y-8">
-      <div className="space-y-3">
+      <div className="space-y-2">
         <Link href="/workouts" className="text-sm text-[var(--accent)] hover:underline">
-          ← Workouts
+          ← History
         </Link>
-        <p className="font-[family-name:var(--font-sora)] text-xs font-semibold uppercase tracking-[0.2em] text-[var(--accent)]">
-          {w.originalDateText}
-        </p>
         <h1 className="font-[family-name:var(--font-sora)] text-3xl font-semibold tracking-tight text-[var(--ink)]">
-          {w.performedOn}
-          {w.sessionOrdinal > 1 ? ` · session ${w.sessionOrdinal}` : ""}
-          {w.titleRaw ? ` · ${w.titleRaw}` : ""}
+          {w.titleRaw ?? "Workout"}
         </h1>
-        <p className="font-mono text-[11px] text-[var(--ink-muted)]">{canonical}</p>
-        {(w.gymName || (w.locationRaw && w.locationRaw.length > 0)) && (
-          <p className="text-sm text-[var(--ink-muted)]">
-            {w.gymName ?? "Unmapped location"}
-            {w.locationRaw?.length ? ` · raw: ${w.locationRaw.join(", ")}` : ""}
-          </p>
-        )}
+        <p className="text-sm text-[var(--ink-muted)]">
+          {formatDay(w.performedOn)}
+          {w.sessionOrdinal > 1 ? ` · session ${w.sessionOrdinal}` : ""}
+          {w.gymName ? ` · ${w.gymName}` : ""}
+        </p>
+        <OpenInTrainButton workoutId={w.id} />
       </div>
 
-      <div className="space-y-8">
+      <div className="space-y-6">
         {w.exercises.map((ex) => (
-          <section key={ex.id} className="space-y-2 border-t border-[var(--line)] pt-4">
+          <section
+            key={ex.id}
+            className="space-y-2 rounded-xl border border-[var(--line)] bg-[var(--bg-elevated)] px-4 py-4"
+          >
             <h2 className="font-[family-name:var(--font-sora)] text-lg font-semibold text-[var(--ink)]">
               {ex.exerciseName}
               {ex.variantName && ex.variantName !== "Default" ? (
@@ -76,17 +79,14 @@ export default async function WorkoutDetailPage({ params }: { params: Promise<{ 
               ) : null}
             </h2>
             {ex.label && ex.label !== ex.exerciseName ? (
-              <p className="text-xs text-[var(--ink-muted)]">As logged: {ex.label}</p>
+              <p className="text-xs text-[var(--ink-muted)]">As written: {ex.label}</p>
             ) : null}
-            <ul className="space-y-1 font-mono text-sm text-[var(--ink-muted)]">
+            <ul className="space-y-1.5 text-sm text-[var(--ink)]">
               {ex.sets
                 .filter((s) => s.segmentIndex === 1)
                 .map((s) => (
-                  <li key={`${s.setNumber}-${s.segmentIndex}`}>
-                    <span className="text-[var(--ink)]">{s.rawSetText}</span>
-                    {s.segmentKind !== "main" ? (
-                      <span className="ml-2 text-xs">({s.segmentKind})</span>
-                    ) : null}
+                  <li key={`${s.setNumber}-${s.segmentIndex}`} className="tabular-nums">
+                    {s.rawSetText}
                   </li>
                 ))}
             </ul>

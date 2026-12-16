@@ -14,7 +14,7 @@ export function SkipSessionButton({ workoutId }: { workoutId: string }) {
       const res = await fetch(`/api/sessions/${workoutId}/skip`, { method: "POST" });
       const data = await res.json();
       if (!res.ok) {
-        setError(data.error ?? "Failed");
+        setError(data.error ?? "Couldn’t skip");
         return;
       }
       router.refresh();
@@ -27,11 +27,11 @@ export function SkipSessionButton({ workoutId }: { workoutId: string }) {
         type="button"
         disabled={pending}
         onClick={skip}
-        className="text-xs text-[var(--ink-muted)] hover:text-[var(--ink)] disabled:opacity-60"
+        className="inline-flex min-h-[44px] items-center px-2 text-sm text-[var(--ink-muted)] hover:text-[var(--ink)] disabled:opacity-60"
       >
         {pending ? "Skipping…" : "Skip"}
       </button>
-      {error ? <p className="text-[11px] text-red-600">{error}</p> : null}
+      {error ? <p className="text-[11px] text-[var(--danger)]">{error}</p> : null}
     </div>
   );
 }

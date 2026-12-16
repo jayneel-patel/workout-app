@@ -2,18 +2,21 @@ import Link from "next/link";
 import { withClient } from "@/lib/db/client";
 import { LOCAL_SEED_USER_ID } from "@/lib/db/seed";
 import { tryDb } from "@/lib/db/queries";
+import { formatDay } from "@/lib/format/date";
+import { healEmptySessionsForUser } from "@/lib/sessions/startSession";
 import { suggestTodayTemplate } from "@/lib/sessions/suggestToday";
 import { listTemplates } from "@/lib/templates/templates";
-import { todayIso } from "@/lib/workouts/paths";
+import { isoWeekdayName } from "@/lib/workouts/paths";
 import { StartSessionButton } from "../templates/StartSessionButton";
 import { SkipSessionButton } from "./SkipSessionButton";
 
 export const dynamic = "force-dynamic";
 
 export default async function SessionHubPage() {
-  const today = todayIso();
   const result = await tryDb(() =>
     withClient(async (client) => {
+      // Any-day safety net: fill planned/in_progress rows that somehow have 0 exercises.
+      await healEmptySessionsForUser(client, LOCAL_SEED_USER_ID);
       const templates = await listTemplates(client, LOCAL_SEED_USER_ID);
       const suggestion = await suggestTodayTemplate(client, LOCAL_SEED_USER_ID);
       const { rows: active } = await client.query<{
@@ -38,132 +41,155 @@ export default async function SessionHubPage() {
 
   const inProgress = result.ok ? result.data.active.filter((w) => w.status === "in_progress") : [];
   const planned = result.ok ? result.data.active.filter((w) => w.status === "planned") : [];
+  const suggestion = result.ok ? result.data.suggestion : null;
+  const suggestionAlreadyQueued =
+    !!suggestion &&
+    [...inProgress, ...planned].some(
+      (w) => (w.title_raw ?? "").toLowerCase() === suggestion.templateName.toLowerCase(),
+    );
 
   return (
-    <div className="space-y-10">
-      <div className="space-y-3">
-        <p className="font-[family-name:var(--font-sora)] text-xs font-semibold uppercase tracking-[0.2em] text-[var(--accent)]">
-          Phase 3
-        </p>
-        <h1 className="font-[family-name:var(--font-sora)] text-3xl font-semibold tracking-tight text-[var(--ink)]">
-          Session
-        </h1>
-        <p className="max-w-2xl text-sm leading-relaxed text-[var(--ink-muted)]">
-          Resume an open workout, run through planned days, or start a template for {today}. Suggestions lean on
-          what you haven&apos;t hit recently.
+    <div className="space-y-8 lg:space-y-10">
+      <div className="space-y-2">
+        <h1 className="page-title text-3xl lg:text-4xl">Train</h1>
+        <p className="page-lede text-sm lg:text-base">
+          Pick up where you left off, or start a plan for today.
         </p>
       </div>
 
       {!result.ok ? (
-        <p className="text-sm text-[var(--ink-muted)]">{result.error}</p>
+        <p className="text-sm text-[var(--ink-muted)]">Couldn’t load today’s workouts. Try refreshing.</p>
       ) : (
-        <>
-          {result.data.suggestion ? (
-            <section className="space-y-3 border-t border-[var(--line)] pt-6">
-              <h2 className="font-[family-name:var(--font-sora)] text-xl font-semibold text-[var(--ink)]">
-                Suggested today
-              </h2>
-              <div className="flex flex-wrap items-center justify-between gap-3">
-                <div>
-                  <p className="text-lg font-medium text-[var(--ink)]">{result.data.suggestion.templateName}</p>
-                  <p className="mt-1 max-w-xl text-xs text-[var(--ink-muted)]">{result.data.suggestion.reason}</p>
+        <div className="grid gap-8 lg:grid-cols-[minmax(0,1fr)_minmax(0,1.05fr)] lg:items-start lg:gap-10">
+          <div className="space-y-8">
+            {suggestion && !suggestionAlreadyQueued ? (
+              <section className="surface space-y-4 p-5 lg:p-6">
+                <p className="text-[11px] font-medium uppercase tracking-[0.14em] text-[var(--ink-muted)]">
+                  {suggestion.source === "style"
+                    ? "Predicted from your training"
+                    : suggestion.source === "weekday"
+                      ? `Usual ${suggestion.asOf ? isoWeekdayName(suggestion.asOf) : "day"}`
+                      : "Suggested next"}
+                </p>
+                <div className="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
+                  <div className="min-w-0">
+                    <p className="font-[family-name:var(--font-sora)] text-2xl font-semibold tracking-tight text-[var(--ink)]">
+                      {suggestion.templateName}
+                    </p>
+                    <p className="mt-1.5 text-sm text-[var(--ink-muted)]">{suggestion.reason}</p>
+                  </div>
+                  {suggestion.templateId ? (
+                    <StartSessionButton templateId={suggestion.templateId} />
+                  ) : (
+                    <div className="flex shrink-0 flex-wrap gap-2">
+                      <Link href="/workouts/new" className="btn-primary">
+                        Log it
+                      </Link>
+                      <Link href="/templates/new" className="btn-secondary">
+                        Make a plan
+                      </Link>
+                    </div>
+                  )}
                 </div>
-                <StartSessionButton templateId={result.data.suggestion.templateId} />
-              </div>
-            </section>
-          ) : null}
+              </section>
+            ) : null}
 
-          <section className="space-y-4">
-            <h2 className="font-[family-name:var(--font-sora)] text-xl font-semibold text-[var(--ink)]">
-              In progress
-            </h2>
-            {inProgress.length === 0 ? (
-              <p className="text-sm text-[var(--ink-muted)]">No open sessions.</p>
-            ) : (
-              <ul className="divide-y divide-[var(--line)]/70">
-                {inProgress.map((w) => (
-                  <li key={w.id} className="flex flex-wrap items-center justify-between gap-3 py-3 text-sm">
-                    <div>
-                      <Link
-                        href={`/session/${w.id}`}
-                        className="font-medium text-[var(--ink)] hover:text-[var(--accent)]"
-                      >
-                        {w.title_raw ?? "Untitled session"}
-                      </Link>
-                      <p className="text-xs text-[var(--ink-muted)]">{w.performed_on}</p>
-                    </div>
-                    <div className="flex items-center gap-3">
-                      <SkipSessionButton workoutId={w.id} />
-                      <Link href={`/session/${w.id}`} className="text-xs text-[var(--accent)] hover:underline">
-                        Continue →
-                      </Link>
-                    </div>
-                  </li>
-                ))}
-              </ul>
-            )}
-          </section>
-
-          <section className="space-y-4">
-            <h2 className="font-[family-name:var(--font-sora)] text-xl font-semibold text-[var(--ink)]">
-              Planned
-            </h2>
-            {planned.length === 0 ? (
-              <p className="text-sm text-[var(--ink-muted)]">Nothing scheduled. Use Plan on template setup.</p>
-            ) : (
-              <ul className="divide-y divide-[var(--line)]/70">
-                {planned.map((w) => (
-                  <li key={w.id} className="flex flex-wrap items-center justify-between gap-3 py-3 text-sm">
-                    <div>
-                      <Link
-                        href={`/session/${w.id}`}
-                        className="font-medium text-[var(--ink)] hover:text-[var(--accent)]"
-                      >
-                        {w.title_raw ?? "Untitled session"}
-                      </Link>
-                      <p className="text-xs text-[var(--ink-muted)]">{w.performed_on} · planned</p>
-                    </div>
-                    <div className="flex items-center gap-3">
-                      <SkipSessionButton workoutId={w.id} />
-                      <Link href={`/session/${w.id}`} className="text-xs text-[var(--accent)] hover:underline">
-                        Open →
-                      </Link>
-                    </div>
-                  </li>
-                ))}
-              </ul>
-            )}
-          </section>
-
-          <section className="space-y-4">
-            <div className="flex flex-wrap items-baseline justify-between gap-2">
-              <h2 className="font-[family-name:var(--font-sora)] text-xl font-semibold text-[var(--ink)]">
-                Start from template
+            <section className="space-y-3">
+              <h2 className="font-[family-name:var(--font-sora)] text-lg font-semibold tracking-tight text-[var(--ink)]">
+                Drafts in progress
               </h2>
-              <Link href="/templates/new" className="text-sm text-[var(--accent)] hover:underline">
-                New template
+              {inProgress.length === 0 ? (
+                <p className="text-sm text-[var(--ink-muted)]">Nothing open right now.</p>
+              ) : (
+                <ul className="surface divide-y divide-[var(--line)] overflow-hidden">
+                  {inProgress.map((w) => (
+                    <li key={w.id} className="flex flex-wrap items-center justify-between gap-3 px-4 py-3.5">
+                      <div className="min-w-0">
+                        <Link
+                          href={`/session/${w.id}`}
+                          className="font-medium text-[var(--ink)] hover:text-[var(--accent)]"
+                        >
+                          {w.title_raw ?? "Untitled"}
+                        </Link>
+                        <p className="text-xs text-[var(--ink-muted)]">{formatDay(w.performed_on)}</p>
+                      </div>
+                      <div className="flex items-center gap-2">
+                        <SkipSessionButton workoutId={w.id} />
+                        <Link href={`/session/${w.id}`} className="btn-primary !min-h-[44px] px-4 md:!min-h-0 md:py-2">
+                          Continue
+                        </Link>
+                      </div>
+                    </li>
+                  ))}
+                </ul>
+              )}
+            </section>
+
+            {planned.length > 0 ? (
+              <section className="space-y-3">
+                <h2 className="font-[family-name:var(--font-sora)] text-lg font-semibold tracking-tight text-[var(--ink)]">
+                  Scheduled drafts
+                </h2>
+                <ul className="surface divide-y divide-[var(--line)] overflow-hidden">
+                  {planned.map((w) => (
+                    <li key={w.id} className="flex flex-wrap items-center justify-between gap-3 px-4 py-3.5">
+                      <div className="min-w-0">
+                        <Link
+                          href={`/session/${w.id}`}
+                          className="font-medium text-[var(--ink)] hover:text-[var(--accent)]"
+                        >
+                          {w.title_raw ?? "Untitled"}
+                        </Link>
+                        <p className="text-xs text-[var(--ink-muted)]">{formatDay(w.performed_on)}</p>
+                      </div>
+                      <div className="flex items-center gap-2">
+                        <SkipSessionButton workoutId={w.id} />
+                        <Link
+                          href={`/session/${w.id}`}
+                          className="btn-secondary !min-h-[44px] px-4 md:!min-h-0 md:py-2"
+                        >
+                          Open
+                        </Link>
+                      </div>
+                    </li>
+                  ))}
+                </ul>
+              </section>
+            ) : null}
+          </div>
+
+          <section className="space-y-3">
+            <div className="flex flex-wrap items-baseline justify-between gap-2">
+              <h2 className="font-[family-name:var(--font-sora)] text-lg font-semibold tracking-tight text-[var(--ink)]">
+                Or pick a plan
+              </h2>
+              <Link href="/templates" className="text-sm text-[var(--accent)] hover:underline">
+                Manage plans
               </Link>
             </div>
             {result.data.templates.length === 0 ? (
               <p className="text-sm text-[var(--ink-muted)]">
-                No templates yet.{" "}
+                No plans yet.{" "}
                 <Link href="/onboarding" className="text-[var(--accent)] hover:underline">
-                  Finish onboarding
+                  Quick setup
                 </Link>{" "}
-                to seed starters, or{" "}
+                or{" "}
                 <Link href="/templates/new" className="text-[var(--accent)] hover:underline">
                   create one
                 </Link>
                 .
               </p>
             ) : (
-              <ul className="divide-y divide-[var(--line)]/70">
+              <ul className="grid gap-2.5 sm:grid-cols-2 lg:grid-cols-1 xl:grid-cols-2">
                 {result.data.templates.map((t) => (
-                  <li key={t.id} className="flex flex-wrap items-center justify-between gap-3 py-3">
+                  <li
+                    key={t.id}
+                    className="surface-quiet flex flex-wrap items-center justify-between gap-3 px-4 py-3.5"
+                  >
                     <div>
                       <p className="text-sm font-medium text-[var(--ink)]">{t.name}</p>
                       <p className="text-xs text-[var(--ink-muted)]">
-                        {t.exerciseCount} exercise{t.exerciseCount === 1 ? "" : "s"}
+                        {t.exerciseCount === 1 ? "1 exercise" : `${t.exerciseCount} exercises`}
                       </p>
                     </div>
                     <StartSessionButton templateId={t.id} />
@@ -172,7 +198,7 @@ export default async function SessionHubPage() {
               </ul>
             )}
           </section>
-        </>
+        </div>
       )}
     </div>
   );

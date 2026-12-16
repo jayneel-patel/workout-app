@@ -9,66 +9,48 @@ export default async function ImportPage() {
   return (
     <div className="space-y-8">
       <div className="space-y-3">
-        <p className="font-[family-name:var(--font-sora)] text-xs font-semibold uppercase tracking-[0.2em] text-[var(--accent)]">
-          Phase 1
+        <h1 className="page-title text-3xl lg:text-4xl">Import notes</h1>
+        <p className="page-lede text-sm lg:text-base">
+          Paste or upload a workout notes file. You’ll preview what will be added before anything is saved.
         </p>
-        <h1 className="font-[family-name:var(--font-sora)] text-3xl font-semibold tracking-tight text-[var(--ink)]">
-          Import history
-        </h1>
-        <p className="max-w-2xl text-sm leading-relaxed text-[var(--ink-muted)]">
-          Committed notes batches for your profile. Raw lines stay forever; observed workouts can be rolled back per
-          batch. Preview a new file below before committing.
-        </p>
-        <Link
-          href="/import/preview"
-          className="inline-flex items-center rounded-md bg-[var(--accent)] px-4 py-2.5 text-sm font-medium text-white shadow-[var(--shadow)] transition hover:bg-[var(--accent-deep)]"
-        >
-          Preview / import notes
+        <Link href="/import/preview" className="btn-primary">
+          Add notes file
         </Link>
       </div>
 
       {!result.ok ? (
-        <div className="rounded-md border border-[var(--line)] bg-[var(--bg-elevated)] p-5 text-sm text-[var(--ink-muted)]">
-          <p className="font-medium text-[var(--ink)]">Could not load batches</p>
-          <p className="mt-2 text-xs opacity-80">{result.error}</p>
-          <Link href="/" className="mt-3 inline-block text-[var(--accent)] hover:underline">
-            Back home
-          </Link>
+        <div className="surface p-5 text-sm text-[var(--ink-muted)]">
+          <p className="font-medium text-[var(--ink)]">Couldn&apos;t load imports</p>
+          <p className="mt-1">Try again in a moment.</p>
         </div>
       ) : result.data.length === 0 ? (
-        <p className="text-sm text-[var(--ink-muted)]">
-          No batches yet. Run <code className="text-[var(--accent-deep)]">npm run db:commit-notes</code>.
-        </p>
+        <p className="text-sm text-[var(--ink-muted)]">No imports yet. Start with Add notes file.</p>
       ) : (
-        <div className="overflow-x-auto">
-          <table className="w-full min-w-[640px] border-collapse text-left text-sm">
-            <thead>
-              <tr className="border-b border-[var(--line)] text-xs uppercase tracking-[0.14em] text-[var(--ink-muted)]">
-                <th className="py-3 pr-4 font-medium">File</th>
-                <th className="py-3 pr-4 font-medium">Status</th>
-                <th className="py-3 pr-4 font-medium">Validation</th>
-                <th className="py-3 pr-4 font-medium">Workouts</th>
-                <th className="py-3 pr-4 font-medium">Raw lines</th>
-                <th className="py-3 font-medium">Committed</th>
-              </tr>
-            </thead>
-            <tbody>
-              {result.data.map((b) => (
-                <tr key={b.importBatchId} className="border-b border-[var(--line)]/70">
-                  <td className="py-3 pr-4 font-medium text-[var(--ink)]">{b.fileName}</td>
-                  <td className="py-3 pr-4 text-[var(--ink-muted)]">{b.status}</td>
-                  <td className="py-3 pr-4 text-[var(--ink-muted)]">{b.validationStatus}</td>
-                  <td className="py-3 pr-4 tabular-nums text-[var(--ink)]">{b.workoutRows}</td>
-                  <td className="py-3 pr-4 tabular-nums text-[var(--ink-muted)]">{b.rawLineRows}</td>
-                  <td className="py-3 text-[var(--ink-muted)]">
-                    {b.committedAt ? new Date(b.committedAt).toLocaleDateString() : "—"}
-                  </td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        </div>
+        <ul className="surface divide-y divide-[var(--line)] overflow-hidden">
+          {result.data.map((b) => (
+            <li key={b.importBatchId} className="flex flex-wrap items-baseline justify-between gap-2 px-4 py-3.5">
+              <div>
+                <p className="font-medium text-[var(--ink)]">{b.fileName}</p>
+                <p className="mt-0.5 text-xs text-[var(--ink-muted)]">
+                  {friendlyStatus(b.status, b.validationStatus)}
+                  {b.committedAt ? ` · ${new Date(b.committedAt).toLocaleDateString()}` : ""}
+                </p>
+              </div>
+              <p className="text-sm tabular-nums text-[var(--ink-muted)]">
+                {b.workoutRows} workout{b.workoutRows === 1 ? "" : "s"}
+              </p>
+            </li>
+          ))}
+        </ul>
       )}
     </div>
   );
+}
+
+function friendlyStatus(status: string, validation: string): string {
+  if (status === "committed" && validation === "signed_off") return "Saved & verified";
+  if (status === "committed") return "Saved";
+  if (status === "rolled_back") return "Undone";
+  if (status === "failed") return "Failed";
+  return status.replace(/_/g, " ");
 }

@@ -23,6 +23,7 @@ Captured Dec 7 2026. Do **not** implement until the matching phase. Keep history
 - Kanban-style board: pull a workout into “daily workout”
 - Auto-populate / adjust later sets from the first set’s weight × reps (prediction / autofill)
 - “What should I do today?” driven by rotation + recent performance (Phase 4 rotations)
+- **Offline plan export**: download a day’s plan (or template) as plain `.txt` for gym use without internet
 
 ## Rules while these stay parked
 

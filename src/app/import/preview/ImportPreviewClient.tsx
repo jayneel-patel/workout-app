@@ -35,7 +35,7 @@ type PreviewResponse = {
 };
 
 export function ImportPreviewClient() {
-  const [fileName, setFileName] = useState("upload.txt");
+  const [fileName, setFileName] = useState("My notes");
   const [text, setText] = useState("");
   const [result, setResult] = useState<PreviewResponse | null>(null);
   const [commitMsg, setCommitMsg] = useState<string | null>(null);
@@ -72,57 +72,52 @@ export function ImportPreviewClient() {
         headers: { "content-type": "application/json" },
         body: JSON.stringify({ fileName, text, confirm: true }),
       });
-      const json = (await res.json()) as { ok?: boolean; result?: { batchId: string | null }; error?: string };
+      const json = (await res.json()) as { ok?: boolean; error?: string };
       if (!res.ok) {
-        setCommitMsg(json.error ?? `Commit failed (${res.status})`);
+        setCommitMsg(json.error ?? "Couldn’t save this file. Try preview again.");
         return;
       }
-      setCommitMsg(`Committed batch ${json.result?.batchId ?? "—"}. Run catalog:apply if you want gyms/variants updated.`);
+      setCommitMsg("Saved. Your workouts are in History.");
     });
   }
 
   const preview = result?.preview;
   const dry = result?.dryRun && !("error" in result.dryRun && result.dryRun.error) ? result.dryRun : null;
   const dryError = result?.dryRun && "error" in result.dryRun ? result.dryRun.error : null;
+  const canSave = !!preview && !result?.error && !dryError;
 
   return (
     <div className="space-y-8">
       <div className="space-y-3">
         <Link href="/import" className="text-sm text-[var(--accent)] hover:underline">
-          ← Import batches
+          ← Imports
         </Link>
-        <p className="font-[family-name:var(--font-sora)] text-xs font-semibold uppercase tracking-[0.2em] text-[var(--accent)]">
-          Preview
-        </p>
-        <h1 className="font-[family-name:var(--font-sora)] text-3xl font-semibold tracking-tight text-[var(--ink)]">
-          Import notes
-        </h1>
-        <p className="max-w-2xl text-sm leading-relaxed text-[var(--ink-muted)]">
-          Paste or upload a notes export, preview the parse + dry-run commit plan, then confirm. Nothing is written until
-          you commit.
+        <h1 className="page-title text-3xl lg:text-4xl">Add notes</h1>
+        <p className="page-lede text-sm lg:text-base">
+          1) Upload or paste · 2) Preview · 3) Save if it looks right. Nothing is stored until you tap Save.
         </p>
       </div>
 
-      <div className="space-y-4">
+      <div className="surface space-y-4 p-4 sm:p-5">
         <label className="block space-y-1.5 text-sm">
-          <span className="text-[var(--ink-muted)]">File name</span>
+          <span className="text-[var(--ink-muted)]">Name for this file</span>
           <input
             value={fileName}
             onChange={(e) => setFileName(e.target.value)}
-            className="w-full rounded-md border border-[var(--line)] bg-[var(--bg-elevated)] px-3 py-2 text-[var(--ink)] outline-none focus:border-[var(--accent)]"
+            className="w-full min-h-[44px] rounded-[var(--radius)] border border-[var(--line)] bg-[var(--control)] px-3 py-2 text-[var(--ink)] outline-none focus:border-[var(--accent)]"
           />
         </label>
         <label className="block space-y-1.5 text-sm">
-          <span className="text-[var(--ink-muted)]">Upload .txt</span>
+          <span className="text-[var(--ink-muted)]">Upload a text file</span>
           <input
             type="file"
             accept=".txt,text/plain"
             onChange={(e) => onFile(e.target.files?.[0] ?? null)}
-            className="block w-full text-sm text-[var(--ink-muted)] file:mr-3 file:rounded-md file:border-0 file:bg-[var(--accent)] file:px-3 file:py-2 file:text-sm file:font-medium file:text-white"
+            className="block w-full text-sm text-[var(--ink-muted)] file:mr-3 file:min-h-[44px] file:rounded-xl file:border-0 file:bg-[var(--accent)] file:px-4 file:text-sm file:font-medium file:text-[var(--on-accent)]"
           />
         </label>
         <label className="block space-y-1.5 text-sm">
-          <span className="text-[var(--ink-muted)]">Notes text</span>
+          <span className="text-[var(--ink-muted)]">Or paste notes</span>
           <textarea
             value={text}
             onChange={(e) => {
@@ -130,90 +125,83 @@ export function ImportPreviewClient() {
               setResult(null);
               setCommitMsg(null);
             }}
-            rows={14}
+            rows={12}
             spellCheck={false}
-            className="w-full rounded-md border border-[var(--line)] bg-[var(--bg-elevated)] px-3 py-2 font-mono text-xs leading-relaxed text-[var(--ink)] outline-none focus:border-[var(--accent)]"
-            placeholder="Paste Apple Notes export here…"
+            className="w-full rounded-[var(--radius)] border border-[var(--line)] bg-[var(--control)] px-3 py-3 text-sm leading-relaxed text-[var(--ink)] outline-none focus:border-[var(--accent)]"
+            placeholder="Paste your workout notes here…"
           />
         </label>
-        <div className="flex flex-wrap gap-3">
+        <div className="flex flex-col gap-2 sm:flex-row sm:flex-wrap">
           <button
             type="button"
             disabled={pending || !text.trim()}
             onClick={runPreview}
-            className="inline-flex items-center rounded-md bg-[var(--accent)] px-4 py-2.5 text-sm font-medium text-white disabled:opacity-50"
+            className="btn-primary disabled:opacity-50 sm:min-w-[8rem]"
           >
             {pending ? "Working…" : "Preview"}
           </button>
           <button
             type="button"
-            disabled={pending || !preview || !!result?.error}
+            disabled={pending || !canSave}
             onClick={runCommit}
-            className="inline-flex items-center rounded-md border border-[var(--line)] bg-[var(--bg-elevated)] px-4 py-2.5 text-sm font-medium text-[var(--ink)] disabled:opacity-50"
+            className="btn-secondary disabled:opacity-50 sm:min-w-[8rem]"
           >
-            Commit to database
+            Save to my log
           </button>
         </div>
       </div>
 
-      {result?.error ? <p className="text-sm text-red-700">{result.error}</p> : null}
-      {dryError ? <p className="text-sm text-red-700">Dry-run: {dryError}</p> : null}
-      {commitMsg ? <p className="text-sm text-[var(--accent-deep)]">{commitMsg}</p> : null}
+      {result?.error ? <p className="text-sm text-[var(--danger)]">{result.error}</p> : null}
+      {dryError ? <p className="text-sm text-[var(--danger)]">{dryError}</p> : null}
+      {commitMsg ? (
+        <p className="rounded-xl bg-[var(--accent-soft)] px-4 py-3 text-sm text-[var(--accent-deep)]">
+          {commitMsg}{" "}
+          {commitMsg.startsWith("Saved") ? (
+            <Link href="/workouts" className="font-medium underline">
+              Open history
+            </Link>
+          ) : null}
+        </p>
+      ) : null}
 
       {preview ? (
-        <section className="space-y-6 border-t border-[var(--line)] pt-6">
-          <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
-            <Stat label="Sessions" value={String(preview.sessions)} />
+        <section className="space-y-5">
+          <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
+            <Stat label="Workouts found" value={String(preview.sessions)} />
             <Stat label="Exercises" value={String(preview.exercises)} />
-            <Stat label="Set rows" value={String(preview.setRows)} />
+            <Stat label="Sets" value={String(preview.setRows)} />
             <Stat
-              label="Dates"
+              label="Date range"
               value={
                 preview.dateRange.first
-                  ? `${preview.dateRange.first} → ${preview.dateRange.last ?? "—"}`
+                  ? `${preview.dateRange.first.slice(0, 7)}…`
                   : "—"
               }
             />
           </div>
-          <p className="text-sm text-[var(--ink-muted)]">
-            Parser {preview.parserVersion}
-            {preview.accountedOk ? " · line accounting OK" : " · line accounting mismatch"}
-            {dry
-              ? ` · dry-run would commit ${dry.sessionsCommitted}/${dry.sessionsTotal} (held ${dry.sessionsHeld}, excluded ${dry.sessionsExcluded})`
-              : ""}
-          </p>
+          {dry ? (
+            <p className="text-sm text-[var(--ink-muted)]">
+              Ready to save about {dry.sessionsCommitted} of {dry.sessionsTotal} workouts
+              {(dry.sessionsHeld ?? 0) > 0 ? ` · ${dry.sessionsHeld} need a closer look` : ""}
+              {(dry.sessionsExcluded ?? 0) > 0 ? ` · ${dry.sessionsExcluded} skipped as duplicates` : ""}.
+            </p>
+          ) : null}
 
           {preview.sampleSessions.length > 0 ? (
             <div className="space-y-2">
               <h2 className="font-[family-name:var(--font-sora)] text-lg font-semibold text-[var(--ink)]">
-                First sessions
+                Sample workouts
               </h2>
-              <ul className="divide-y divide-[var(--line)]/70 text-sm">
+              <ul className="divide-y divide-[var(--line)] overflow-hidden rounded-xl border border-[var(--line)] bg-[var(--bg-elevated)] text-sm">
                 {preview.sampleSessions.map((s) => (
-                  <li key={s.startLine} className="flex flex-wrap justify-between gap-2 py-2">
+                  <li key={s.startLine} className="flex flex-wrap justify-between gap-2 px-4 py-3">
                     <span className="text-[var(--ink)]">
-                      L{s.startLine} · {s.isoDate ?? "undated"}
+                      {s.isoDate ?? "No date"}
                       {s.title ? ` · ${s.title}` : ""}
                     </span>
                     <span className="tabular-nums text-[var(--ink-muted)]">
-                      {s.exerciseCount} ex · {s.setCount} sets
+                      {s.exerciseCount} moves · {s.setCount} sets
                     </span>
-                  </li>
-                ))}
-              </ul>
-            </div>
-          ) : null}
-
-          {preview.issueTallies.length > 0 ? (
-            <div className="space-y-2">
-              <h2 className="font-[family-name:var(--font-sora)] text-lg font-semibold text-[var(--ink)]">
-                Top issue codes
-              </h2>
-              <ul className="space-y-1 text-sm text-[var(--ink-muted)]">
-                {preview.issueTallies.map((i) => (
-                  <li key={i.code} className="flex justify-between gap-4">
-                    <span className="font-mono text-xs">{i.code}</span>
-                    <span className="tabular-nums">{i.count}</span>
                   </li>
                 ))}
               </ul>
@@ -222,11 +210,13 @@ export function ImportPreviewClient() {
 
           {dry?.heldReasons && dry.heldReasons.length > 0 ? (
             <div className="space-y-2">
-              <h2 className="font-[family-name:var(--font-sora)] text-lg font-semibold text-[var(--ink)]">Held</h2>
-              <ul className="space-y-1 text-sm text-[var(--ink-muted)]">
-                {dry.heldReasons.slice(0, 15).map((h) => (
-                  <li key={`${h.startLine}-${h.reason}`}>
-                    L{h.startLine}: {h.reason}
+              <h2 className="font-[family-name:var(--font-sora)] text-lg font-semibold text-[var(--ink)]">
+                Needs attention
+              </h2>
+              <ul className="space-y-2 text-sm text-[var(--ink-muted)]">
+                {dry.heldReasons.slice(0, 8).map((h) => (
+                  <li key={`${h.startLine}-${h.reason}`} className="rounded-lg bg-[var(--bg-elevated)] px-3 py-2">
+                    {h.reason}
                   </li>
                 ))}
               </ul>
@@ -240,9 +230,11 @@ export function ImportPreviewClient() {
 
 function Stat({ label, value }: { label: string; value: string }) {
   return (
-    <div className="border-t border-[var(--line)] pt-3">
-      <p className="text-xs uppercase tracking-[0.14em] text-[var(--ink-muted)]">{label}</p>
-      <p className="mt-1 font-[family-name:var(--font-sora)] text-xl font-semibold text-[var(--ink)]">{value}</p>
+    <div className="surface-quiet px-3 py-3">
+      <p className="text-[11px] font-medium uppercase tracking-[0.14em] text-[var(--ink-muted)]">{label}</p>
+      <p className="mt-1 font-[family-name:var(--font-sora)] text-lg font-semibold tracking-tight text-[var(--ink)]">
+        {value}
+      </p>
     </div>
   );
 }

@@ -67,7 +67,7 @@ export async function seedTemplatesFromHistory(
      LEFT JOIN import_batches b ON b.id = w.import_batch_id
      WHERE w.user_id = $1::uuid
        AND w.performed_on >= $2::date
-       AND w.status NOT IN ('planned', 'skipped')
+       AND w.status NOT IN ('planned', 'skipped', 'in_progress')
        AND e.archived_at IS NULL
        AND (
          w.source IN ('manual', 'template')

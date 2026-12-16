@@ -36,17 +36,10 @@ export default async function AnalyticsPage({
 
   return (
     <div className="space-y-10">
-      <div className="space-y-3">
-        <p className="font-[family-name:var(--font-sora)] text-xs font-semibold uppercase tracking-[0.2em] text-[var(--accent)]">
-          Phase 2
-        </p>
-        <h1 className="font-[family-name:var(--font-sora)] text-3xl font-semibold tracking-tight text-[var(--ink)]">
-          Analytics
-        </h1>
-        <p className="max-w-2xl text-sm leading-relaxed text-[var(--ink-muted)]">
-          Defaults to <span className="font-medium text-[var(--ink)]">2025 onward</span>; use{" "}
-          <span className="font-medium text-[var(--ink)]">All history</span> (or a custom from-date) for earlier
-          imports. Charts combine setups per movement — open a detail page to filter incline dumbbell, MAG Short, etc.
+      <div className="space-y-2">
+        <h1 className="page-title text-3xl lg:text-4xl">Progress</h1>
+        <p className="page-lede text-sm lg:text-base">
+          Strength and volume over time. Defaults to 2025 onward — switch to All history if you want older imports.
         </p>
       </div>
 
@@ -240,9 +233,11 @@ export default async function AnalyticsPage({
 
 function Stat({ label, value }: { label: string; value: string }) {
   return (
-    <div className="border-t border-[var(--line)] pt-3">
-      <p className="text-xs uppercase tracking-[0.14em] text-[var(--ink-muted)]">{label}</p>
-      <p className="mt-1 font-[family-name:var(--font-sora)] text-2xl font-semibold text-[var(--ink)]">{value}</p>
+    <div className="surface-quiet px-4 py-3">
+      <p className="text-[11px] font-medium uppercase tracking-[0.14em] text-[var(--ink-muted)]">{label}</p>
+      <p className="mt-1 font-[family-name:var(--font-sora)] text-2xl font-semibold tracking-tight text-[var(--ink)]">
+        {value}
+      </p>
     </div>
   );
 }

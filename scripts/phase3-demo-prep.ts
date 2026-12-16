@@ -17,12 +17,6 @@ import { todayIso } from "../src/lib/workouts/paths";
 
 loadProjectEnv();
 
-function addDays(iso: string, delta: number): string {
-  const d = new Date(`${iso}T12:00:00Z`);
-  d.setUTCDate(d.getUTCDate() + delta);
-  return d.toISOString().slice(0, 10);
-}
-
 const answers: OnboardingAnswers = {
   displayName: "You",
   experience: "intermediate",
@@ -44,26 +38,38 @@ const result = await withClient(async (client) => {
   const templateId = suggestion?.templateId ?? templates[0]?.id;
   if (!templateId) throw new Error("No templates — run npm run templates:seed first");
 
-  const tomorrow = addDays(todayIso(), 1);
+  // Plan for *today* using weekday-aware suggestion when we have a matching template.
+  const asOf = todayIso();
+  const planTemplateId = suggestion?.templateId ?? templateId;
   const { rows: existingPlan } = await client.query<{ id: string }>(
     `SELECT id::text FROM workouts
      WHERE user_id = $1::uuid AND performed_on = $2::date AND status = 'planned'
      LIMIT 1`,
-    [LOCAL_SEED_USER_ID, tomorrow],
+    [LOCAL_SEED_USER_ID, asOf],
   );
 
   let planned = existingPlan[0]
     ? { workoutId: existingPlan[0].id, sessionPath: `/session/${existingPlan[0].id}`, reused: true }
     : null;
 
-  if (!planned) {
+  if (!planned && planTemplateId) {
     const session = await startSessionFromTemplate(client, LOCAL_SEED_USER_ID, {
-      templateId,
-      performedOn: tomorrow,
+      templateId: planTemplateId,
+      performedOn: asOf,
       status: "planned",
     });
     planned = { workoutId: session.workoutId, sessionPath: session.sessionPath, reused: false };
   }
+
+  // Clear stale demo plans on other days so Train doesn't show the wrong weekday.
+  await client.query(
+    `UPDATE workouts
+     SET status = 'skipped'
+     WHERE user_id = $1::uuid
+       AND status = 'planned'
+       AND performed_on <> $2::date`,
+    [LOCAL_SEED_USER_ID, asOf],
+  );
 
   return {
     startingLoads: onboard.startingLoads.length,
@@ -71,12 +77,13 @@ const result = await withClient(async (client) => {
     templateCount: templates.length,
     suggestion: suggestion?.templateName ?? null,
     planned,
-    tomorrow,
+    asOf,
+    plannedFor: suggestion?.templateName ?? null,
     urls: {
       demo: "http://localhost:3000/demo",
       session: "http://localhost:3000/session",
       setup: `http://localhost:3000/session/setup?templateId=${templateId}`,
-      planned: `http://localhost:3000${planned.sessionPath}`,
+      planned: planned ? `http://localhost:3000${planned.sessionPath}` : null,
       onboarding: "http://localhost:3000/onboarding",
       templates: "http://localhost:3000/templates",
     },

@@ -2,6 +2,7 @@
 
 import { useRouter } from "next/navigation";
 import { useEffect, useState, useTransition } from "react";
+import { newClientId } from "@/lib/id";
 
 type CatalogExercise = { id: string; name: string; uses: number };
 type VariantRow = { id: string; name: string };
@@ -32,7 +33,7 @@ export function EditTemplateForm({
   const [name, setName] = useState(initial.name);
   const [notes, setNotes] = useState(initial.notes);
   const [rows, setRows] = useState<DraftRow[]>(() =>
-    initial.exercises.map((e) => ({ ...e, key: crypto.randomUUID() })),
+    initial.exercises.map((e) => ({ ...e, key: newClientId() })),
   );
   const [variantsByExercise, setVariantsByExercise] = useState<Record<string, VariantRow[]>>({});
   const [error, setError] = useState<string | null>(null);
@@ -197,7 +198,7 @@ export function EditTemplateForm({
             setRows((prev) => [
               ...prev,
               {
-                key: crypto.randomUUID(),
+                key: newClientId(),
                 exerciseId: catalog[0]?.id ?? "",
                 variantId: "",
                 defaultSets: "3",
@@ -216,7 +217,7 @@ export function EditTemplateForm({
       <button
         type="submit"
         disabled={pending}
-        className="rounded-md bg-[var(--accent)] px-4 py-2.5 text-sm font-medium text-white disabled:opacity-60"
+        className="rounded-md bg-[var(--accent)] px-4 py-2.5 text-sm font-medium text-[var(--on-accent)] disabled:opacity-60"
       >
         {pending ? "Saving…" : "Save changes"}
       </button>

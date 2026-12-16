@@ -1,5 +1,6 @@
 import Link from "next/link";
 import { getSeedUserStats, tryDb } from "@/lib/db/queries";
+import { formatDay } from "@/lib/format/date";
 
 export const dynamic = "force-dynamic";
 
@@ -7,96 +8,70 @@ export default async function HomePage() {
   const result = await tryDb(() => getSeedUserStats());
 
   return (
-    <div className="space-y-10">
-      <section className="space-y-4">
-        <p className="font-[family-name:var(--font-sora)] text-xs font-semibold uppercase tracking-[0.2em] text-[var(--accent)]">
-          Your log
-        </p>
-        <h1 className="max-w-xl font-[family-name:var(--font-sora)] text-4xl font-semibold leading-tight tracking-tight text-[var(--ink)] sm:text-5xl">
-          Workout
-        </h1>
-        <p className="max-w-lg text-base leading-relaxed text-[var(--ink-muted)]">
-          Notes imported, catalog cleaned, progress charted (defaults to 2025+). Start a live session from a template
-          with first-set suggestions, or filter setups on analytics.
-        </p>
-        <div className="flex flex-wrap gap-3 pt-2">
-          <Link
-            href="/session"
-            className="inline-flex items-center rounded-md bg-[var(--accent)] px-4 py-2.5 text-sm font-medium text-white shadow-[var(--shadow)] transition hover:bg-[var(--accent-deep)]"
-          >
-            Session
-          </Link>
-          <Link
-            href="/analytics"
-            className="inline-flex items-center rounded-md border border-[var(--line)] bg-[var(--bg-elevated)] px-4 py-2.5 text-sm font-medium text-[var(--ink)] transition hover:border-[var(--accent)]"
-          >
-            Analytics
-          </Link>
-          <Link
-            href="/templates"
-            className="inline-flex items-center rounded-md border border-[var(--line)] bg-[var(--bg-elevated)] px-4 py-2.5 text-sm font-medium text-[var(--ink)] transition hover:border-[var(--accent)]"
-          >
-            Templates
-          </Link>
-          <Link
-            href="/onboarding"
-            className="inline-flex items-center rounded-md border border-[var(--line)] bg-[var(--bg-elevated)] px-4 py-2.5 text-sm font-medium text-[var(--ink)] transition hover:border-[var(--accent)]"
-          >
-            Onboarding
-          </Link>
-          <Link
-            href="/workouts/new"
-            className="inline-flex items-center rounded-md border border-[var(--line)] bg-[var(--bg-elevated)] px-4 py-2.5 text-sm font-medium text-[var(--ink)] transition hover:border-[var(--accent)]"
-          >
-            New workout
-          </Link>
-          <Link
-            href="/workouts"
-            className="inline-flex items-center rounded-md border border-[var(--line)] bg-[var(--bg-elevated)] px-4 py-2.5 text-sm font-medium text-[var(--ink)] transition hover:border-[var(--accent)]"
-          >
-            History
-          </Link>
-          <Link
-            href="/exercises"
-            className="inline-flex items-center rounded-md border border-[var(--line)] bg-[var(--bg-elevated)] px-4 py-2.5 text-sm font-medium text-[var(--ink)] transition hover:border-[var(--accent)]"
-          >
-            Exercises
-          </Link>
+    <div className="space-y-10 lg:space-y-14">
+      <section className="relative rounded-[1.25rem] border border-[var(--line)]/80 bg-[color-mix(in_srgb,var(--bg-elevated)_88%,transparent)] px-5 py-8 shadow-[var(--shadow)] backdrop-blur-md sm:px-8 sm:py-10 lg:px-10 lg:py-12">
+        <div aria-hidden className="pointer-events-none absolute inset-0 overflow-hidden rounded-[1.25rem]">
+          <div className="absolute -right-16 -top-20 h-56 w-56 rounded-full bg-[radial-gradient(circle,rgba(10,111,106,0.22),transparent_68%)]" />
+          <div className="absolute -bottom-24 left-1/3 h-48 w-72 rounded-full bg-[radial-gradient(circle,rgba(52,84,110,0.12),transparent_70%)]" />
+        </div>
+
+        <div className="relative grid gap-8 lg:grid-cols-[minmax(0,1.35fr)_minmax(0,0.9fr)] lg:items-end lg:gap-12">
+          <div className="space-y-5">
+            <p className="page-title text-5xl sm:text-6xl lg:text-7xl">Workout</p>
+            <p className="page-lede text-base lg:text-lg">
+              Your log, plans, and progress in one place — start a session when you’re ready.
+            </p>
+            <div className="flex flex-col gap-2.5 pt-1 sm:flex-row sm:flex-wrap">
+              <Link href="/session" className="btn-primary">
+                Train today
+              </Link>
+              <Link href="/analytics" className="btn-secondary">
+                See progress
+              </Link>
+              <Link href="/workouts" className="btn-secondary">
+                History
+              </Link>
+            </div>
+          </div>
+
+          {!result.ok ? (
+            <div className="text-sm text-[var(--ink-muted)]">
+              <p className="font-medium text-[var(--ink)]">Can&apos;t reach your data right now</p>
+              <p className="mt-1">Check that the database is running, then refresh.</p>
+            </div>
+          ) : (
+            <dl className="grid grid-cols-2 gap-x-6 gap-y-5 border-t border-[var(--line)]/80 pt-5 lg:border-t-0 lg:border-l lg:pl-8 lg:pt-0">
+              <Stat label="Workouts" value={result.data.workouts.toLocaleString()} />
+              <Stat label="Exercises" value={result.data.exercises.toLocaleString()} />
+              <Stat label="Sets logged" value={result.data.sets.toLocaleString()} />
+              <Stat label="Last session" value={formatDay(result.data.lastWorkoutOn)} />
+            </dl>
+          )}
         </div>
       </section>
 
-      {!result.ok ? (
-        <div className="rounded-md border border-[var(--line)] bg-[var(--bg-elevated)] p-5 text-sm text-[var(--ink-muted)]">
-          <p className="font-medium text-[var(--ink)]">Database offline</p>
-          <p className="mt-1">
-            Start local Postgres with <code className="text-[var(--accent-deep)]">npm run db:up</code>, then refresh.
-          </p>
-          <p className="mt-2 text-xs opacity-80">{result.error}</p>
-        </div>
-      ) : (
-        <section className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
-          <Stat label="Workouts" value={result.data.workouts.toLocaleString()} />
-          <Stat label="Set segments" value={result.data.sets.toLocaleString()} />
-          <Stat label="Exercises" value={result.data.exercises.toLocaleString()} />
-          <Stat
-            label="Last session"
-            value={result.data.lastWorkoutOn ?? "—"}
-            hint={`${result.data.batches} committed batches`}
-          />
-        </section>
-      )}
+      <section className="flex flex-col gap-3 sm:flex-row sm:flex-wrap sm:items-center sm:gap-x-8">
+        <Link href="/templates" className="text-sm font-medium text-[var(--ink)] hover:text-[var(--accent)]">
+          Plans
+        </Link>
+        <Link href="/import" className="text-sm text-[var(--ink-muted)] hover:text-[var(--accent)]">
+          Import notes
+        </Link>
+        <Link href="/onboarding" className="text-sm text-[var(--ink-muted)] hover:text-[var(--accent)]">
+          Profile & starting weights
+        </Link>
+      </section>
     </div>
   );
 }
 
-function Stat({ label, value, hint }: { label: string; value: string; hint?: string }) {
+function Stat({ label, value }: { label: string; value: string }) {
   return (
-    <div className="border-t border-[var(--line)] bg-transparent pt-4">
-      <p className="text-xs font-medium uppercase tracking-[0.16em] text-[var(--ink-muted)]">{label}</p>
-      <p className="mt-2 font-[family-name:var(--font-sora)] text-3xl font-semibold tracking-tight text-[var(--ink)]">
+    <div>
+      <dt className="text-[11px] font-medium uppercase tracking-[0.14em] text-[var(--ink-muted)]">{label}</dt>
+      <dd className="mt-1 font-[family-name:var(--font-sora)] text-2xl font-semibold tracking-tight tabular-nums text-[var(--ink)] lg:text-[1.75rem]">
         {value}
-      </p>
-      {hint ? <p className="mt-1 text-xs text-[var(--ink-muted)]">{hint}</p> : null}
+      </dd>
     </div>
   );
 }

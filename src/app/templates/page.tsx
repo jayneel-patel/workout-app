@@ -19,51 +19,38 @@ export default async function TemplatesPage({
   );
 
   return (
-    <div className="space-y-10">
+    <div className="space-y-8">
       <div className="space-y-3">
-        <p className="font-[family-name:var(--font-sora)] text-xs font-semibold uppercase tracking-[0.2em] text-[var(--accent)]">
-          Phase 3
-        </p>
-        <h1 className="font-[family-name:var(--font-sora)] text-3xl font-semibold tracking-tight text-[var(--ink)]">
-          Templates
-        </h1>
-        <p className="max-w-2xl text-sm leading-relaxed text-[var(--ink-muted)]">
-          Your profile keeps muscle-group titles (Chest, Triceps). Other profiles default to Push / Pull / Legs —
-          inferred from what was trained even when imports never said those words. Seed from your recent history or
-          build manually.
+        <h1 className="page-title text-3xl lg:text-4xl">Plans</h1>
+        <p className="page-lede text-sm lg:text-base">
+          Reusable workouts you can start anytime. Build from history or make your own.
         </p>
         {sp.seeded ? (
-          <p className="text-sm text-[var(--accent)]">
-            Onboarding created {sp.seeded} starter template{sp.seeded === "1" ? "" : "s"}.
+          <p className="rounded-[var(--radius)] bg-[var(--accent-soft)] px-4 py-3 text-sm text-[var(--accent-deep)]">
+            Added {sp.seeded} starter plan{sp.seeded === "1" ? "" : "s"} from setup.
           </p>
         ) : null}
-        <div className="flex flex-wrap gap-3 pt-1">
-          <Link
-            href="/templates/new"
-            className="inline-flex items-center rounded-md bg-[var(--accent)] px-4 py-2.5 text-sm font-medium text-white transition hover:bg-[var(--accent-deep)]"
-          >
-            New template
+        <div className="flex flex-col gap-2 sm:flex-row sm:flex-wrap">
+          <Link href="/templates/new" className="btn-primary">
+            New plan
           </Link>
           <SeedTemplatesButton />
-          <Link
-            href="/session"
-            className="inline-flex items-center rounded-md border border-[var(--line)] bg-[var(--bg-elevated)] px-4 py-2.5 text-sm font-medium text-[var(--ink)]"
-          >
-            Today&apos;s session
+          <Link href="/session" className="btn-secondary">
+            Train today
           </Link>
         </div>
       </div>
 
       {!result.ok ? (
-        <p className="text-sm text-[var(--ink-muted)]">{result.error}</p>
+        <p className="text-sm text-[var(--ink-muted)]">Couldn’t load plans right now.</p>
       ) : result.data.length === 0 ? (
         <p className="text-sm text-[var(--ink-muted)]">
-          No templates yet. Use <span className="text-[var(--ink)]">Seed from history</span> or create one manually.
+          No plans yet. Use <span className="text-[var(--ink)]">Build from history</span> or create one.
         </p>
       ) : (
-        <ul className="divide-y divide-[var(--line)]/70">
+        <ul className="grid gap-3 sm:grid-cols-2 xl:grid-cols-3">
           {result.data.map((t) => (
-            <li key={t.id} className="flex flex-wrap items-center justify-between gap-3 py-4">
+            <li key={t.id} className="surface flex flex-wrap items-center justify-between gap-3 px-4 py-4">
               <div className="min-w-0">
                 <Link
                   href={`/templates/${t.id}`}
@@ -72,7 +59,7 @@ export default async function TemplatesPage({
                   {t.name}
                 </Link>
                 <p className="mt-0.5 text-xs text-[var(--ink-muted)]">
-                  {t.exerciseCount} exercise{t.exerciseCount === 1 ? "" : "s"}
+                  {t.exerciseCount === 1 ? "1 exercise" : `${t.exerciseCount} exercises`}
                   {t.muscleGroups.length
                     ? ` · ${t.muscleGroups.map((m) => m.replace(/_/g, " ")).join(", ")}`
                     : ""}

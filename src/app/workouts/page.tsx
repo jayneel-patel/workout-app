@@ -1,5 +1,6 @@
 import Link from "next/link";
 import { listRecentWorkouts, tryDb } from "@/lib/db/queries";
+import { formatDay } from "@/lib/format/date";
 import { todayIso, workoutPath } from "@/lib/workouts/paths";
 import { DateJump } from "./DateJump";
 
@@ -12,54 +13,48 @@ export default async function WorkoutsPage() {
   return (
     <div className="space-y-8">
       <div className="space-y-3">
-        <p className="font-[family-name:var(--font-sora)] text-xs font-semibold uppercase tracking-[0.2em] text-[var(--accent)]">
-          History
-        </p>
-        <h1 className="font-[family-name:var(--font-sora)] text-3xl font-semibold tracking-tight text-[var(--ink)]">
-          Workouts
-        </h1>
-        <p className="max-w-2xl text-sm leading-relaxed text-[var(--ink-muted)]">
-          Sessions are addressed by date (<span className="font-mono text-xs">/workouts/{today}</span>) so you can
-          search or type them by hand. A second session the same day uses{" "}
-          <span className="font-mono text-xs">-2</span>.
+        <h1 className="page-title text-3xl lg:text-4xl">History</h1>
+        <p className="page-lede text-sm lg:text-base">
+          Published workouts only — drafts stay on Train until you publish.
         </p>
         <Link
           href="/workouts/new"
-          className="inline-block text-sm font-medium text-[var(--accent)] hover:underline"
+          className="inline-flex min-h-[44px] items-center text-sm font-medium text-[var(--accent)] hover:underline md:min-h-0"
         >
-          + New workout
+          + Log a workout manually
         </Link>
       </div>
 
-      <DateJump defaultDate={today} />
+      <div className="surface-quiet p-4">
+        <DateJump defaultDate={today} />
+      </div>
 
       {!result.ok ? (
-        <p className="text-sm text-[var(--ink-muted)]">{result.error}</p>
+        <p className="text-sm text-[var(--ink-muted)]">Couldn’t load history right now.</p>
       ) : result.data.length === 0 ? (
         <p className="text-sm text-[var(--ink-muted)]">No workouts yet.</p>
       ) : (
-        <ul className="divide-y divide-[var(--line)]/80">
+        <ul className="grid gap-2.5 sm:grid-cols-2">
           {result.data.map((w) => {
             const href = workoutPath(w.performedOn, w.sessionOrdinal);
             return (
               <li key={w.id}>
                 <Link
                   href={href}
-                  className="flex flex-wrap items-baseline justify-between gap-2 py-3 transition hover:text-[var(--accent)]"
+                  className="surface flex min-h-[56px] flex-wrap items-baseline justify-between gap-2 px-4 py-3.5 transition hover:border-[color-mix(in_srgb,var(--accent)_35%,var(--line))] md:min-h-0"
                 >
                   <div>
-                    <p className="font-[family-name:var(--font-sora)] text-base font-medium text-[var(--ink)]">
-                      {w.performedOn}
+                    <p className="font-[family-name:var(--font-sora)] text-base font-medium tracking-tight text-[var(--ink)]">
+                      {formatDay(w.performedOn)}
                       {w.sessionOrdinal > 1 ? ` · #${w.sessionOrdinal}` : ""}
                     </p>
                     <p className="text-sm text-[var(--ink-muted)]">
                       {w.titleRaw ?? "Untitled"}
                       {w.gymName ? ` · ${w.gymName}` : ""}
                     </p>
-                    <p className="mt-0.5 font-mono text-[11px] text-[var(--ink-muted)]">{href}</p>
                   </div>
                   <p className="text-xs tabular-nums text-[var(--ink-muted)]">
-                    {w.exerciseCount} exercises · {w.setCount} segments
+                    {w.exerciseCount} exercises · {w.setCount} sets
                   </p>
                 </Link>
               </li>

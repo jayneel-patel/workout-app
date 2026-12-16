@@ -80,16 +80,16 @@ Legend: [x] done · [~] in progress · [ ] todo · [?] waiting on user
 - [!] **UX rejected in observation** — see `docs/UX_FEEDBACK.md` (unusable / ugly / unintuitive / not mobile)
 
 ## UX remediation (before Phase 4)
-- [ ] Visual / formatting overhaul; stop looking “forced”
-- [ ] Remove API endpoints / CLI / internals from user-facing UI
-- [ ] Simplify information architecture and primary flows
-- [ ] Onboarding rewrite (intuitive, short)
-- [ ] Import flow cleanup
-- [ ] iPhone / mobile-friendly layouts (esp. session runner)
+- [~] Visual / formatting overhaul; stop looking “forced” — first pass (flatter lists, clearer hierarchy); still not product-polished
+- [x] Remove API endpoints / CLI / internals from user-facing UI (main product screens)
+- [~] Simplify information architecture and primary flows (Train/Plans/Progress/History + More)
+- [~] Onboarding rewrite (progress bar + plainer copy; still 5 steps)
+- [~] Import flow cleanup (Preview → Save; no parser/CLI leak)
+- [~] iPhone / mobile-friendly layouts (bottom tabs, safe-area, larger taps on runner)
 - [ ] Continue collecting unnamed UX issues into `UX_FEEDBACK.md`
 
 ## Phase 4 — Rotations / “what today” board
-- [ ] Formal `training_rotations` / steps (data dictionary) — **blocked until UX pass started**
+- [ ] Formal `training_rotations` / steps (data dictionary) — **blocked until UX pass further accepted**
 - [ ] Kanban-style pull into daily workout
 - [ ] Richer multi-week setup variety
 

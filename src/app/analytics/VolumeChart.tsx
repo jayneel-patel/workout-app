@@ -47,6 +47,7 @@ export function VolumeChart({
               border: "1px solid var(--line)",
               borderRadius: 8,
               fontSize: 12,
+              color: "var(--ink)",
             }}
           />
           <Legend wrapperStyle={{ fontSize: 12 }} />

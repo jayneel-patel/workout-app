@@ -59,7 +59,7 @@ export function SetupFilter({
         onClick={onClick}
         className={`rounded-md px-2.5 py-1 text-[11px] font-medium transition ${
           active
-            ? "bg-[var(--accent)] text-white"
+            ? "bg-[var(--accent)] text-[var(--on-accent)]"
             : "border border-[var(--line)] text-[var(--ink-muted)] hover:border-[var(--accent)]"
         }`}
       >

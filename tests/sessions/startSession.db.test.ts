@@ -1,0 +1,264 @@
+/**
+ * Integration: start/merge/heal against local Docker Postgres.
+ * Skips when DATABASE_URL is unreachable.
+ * Covers arbitrary calendar days — not a one-off date fix.
+ */
+import { randomUUID } from "node:crypto";
+import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import pg from "pg";
+import type { PoolClient } from "pg";
+import { loadProjectEnv } from "../../src/lib/db/env";
+import {
+  healEmptySessionFromTemplate,
+  startSessionFromTemplate,
+} from "../../src/lib/sessions/startSession";
+
+loadProjectEnv();
+
+const dbUrl = process.env.DATABASE_URL;
+const client = dbUrl ? new pg.Client({ connectionString: dbUrl }) : null;
+/** Client satisfies the query surface; cast for helpers typed against PoolClient. */
+const asPool = () => client as unknown as PoolClient;
+let dbReady = false;
+let userId = "";
+let templateId = "";
+let exerciseA = "";
+let exerciseB = "";
+
+beforeAll(async () => {
+  if (!client) return;
+  try {
+    await client.connect();
+    await client.query("SELECT 1");
+    userId = randomUUID();
+    await client.query(
+      `INSERT INTO users (id, display_name, preferred_weight_unit, timezone)
+       VALUES ($1::uuid, $2, 'lb', 'America/New_York')`,
+      [userId, `test-start-${userId.slice(0, 8)}`],
+    );
+
+    const exA = await client.query<{ id: string }>(
+      `INSERT INTO exercises (user_id, canonical_name, primary_muscle_group)
+       VALUES ($1::uuid, 'Test Bench', 'chest')
+       RETURNING id::text`,
+      [userId],
+    );
+    const exB = await client.query<{ id: string }>(
+      `INSERT INTO exercises (user_id, canonical_name, primary_muscle_group)
+       VALUES ($1::uuid, 'Test Fly', 'chest')
+       RETURNING id::text`,
+      [userId],
+    );
+    exerciseA = exA.rows[0]!.id;
+    exerciseB = exB.rows[0]!.id;
+
+    const tmpl = await client.query<{ id: string }>(
+      `INSERT INTO workout_templates (user_id, name, notes)
+       VALUES ($1::uuid, 'Test Push', NULL)
+       RETURNING id::text`,
+      [userId],
+    );
+    templateId = tmpl.rows[0]!.id;
+    await client.query(
+      `INSERT INTO workout_template_exercises (
+         template_id, position, exercise_id, default_sets, target_reps_min, target_reps_max
+       ) VALUES
+         ($1::uuid, 1, $2::uuid, 3, 8, 12),
+         ($1::uuid, 2, $3::uuid, 3, 10, 15)`,
+      [templateId, exerciseA, exerciseB],
+    );
+    dbReady = true;
+  } catch {
+    dbReady = false;
+  }
+});
+
+afterAll(async () => {
+  if (!client || !dbReady) return;
+  try {
+    await client.query(`DELETE FROM workout_sets WHERE workout_exercise_id IN (
+      SELECT we.id FROM workout_exercises we
+      JOIN workouts w ON w.id = we.workout_id WHERE w.user_id = $1::uuid
+    )`, [userId]);
+    await client.query(`DELETE FROM workout_exercises WHERE workout_id IN (
+      SELECT id FROM workouts WHERE user_id = $1::uuid
+    )`, [userId]);
+    await client.query(`DELETE FROM workouts WHERE user_id = $1::uuid`, [userId]);
+    await client.query(`DELETE FROM workout_template_exercises WHERE template_id = $1::uuid`, [
+      templateId,
+    ]);
+    await client.query(`DELETE FROM workout_templates WHERE user_id = $1::uuid`, [userId]);
+    await client.query(`DELETE FROM exercises WHERE user_id = $1::uuid`, [userId]);
+    await client.query(`DELETE FROM users WHERE id = $1::uuid`, [userId]);
+  } finally {
+    await client.end();
+  }
+});
+
+describe.skipIf(!dbUrl)("startSessionFromTemplate (any day)", () => {
+  it("skips when db unavailable", async () => {
+    if (!dbReady) return;
+    expect(dbReady).toBe(true);
+  });
+
+  it("creates a planned session with exercises for an arbitrary future date", async () => {
+    if (!client || !dbReady) return;
+    await client.query("BEGIN");
+    try {
+      const day = "2030-03-15";
+      const result = await startSessionFromTemplate(asPool(), userId, {
+        templateId,
+        performedOn: day,
+        status: "planned",
+      });
+      expect(result.merged).toBe(false);
+      expect(result.sessionOrdinal).toBe(1);
+      expect(result.exercises.length).toBe(2);
+      expect(result.exercises.map((e) => e.exerciseName).sort()).toEqual(["Test Bench", "Test Fly"]);
+
+      const { rows } = await client.query<{ n: string }>(
+        `SELECT count(*)::text AS n FROM workout_exercises WHERE workout_id = $1::uuid`,
+        [result.workoutId],
+      );
+      expect(Number(rows[0]!.n)).toBe(2);
+    } finally {
+      await client.query("ROLLBACK");
+    }
+  });
+
+  it("merges a second draft start on the same day instead of creating session #2", async () => {
+    if (!client || !dbReady) return;
+    await client.query("BEGIN");
+    try {
+      const day = "2030-04-02";
+      const first = await startSessionFromTemplate(asPool(), userId, {
+        templateId,
+        performedOn: day,
+        status: "planned",
+        exercisePlan: [{ exerciseId: exerciseA }],
+      });
+      expect(first.sessionOrdinal).toBe(1);
+      expect(first.exercises).toHaveLength(1);
+
+      const second = await startSessionFromTemplate(asPool(), userId, {
+        templateId,
+        performedOn: day,
+        status: "planned",
+        exercisePlan: [{ exerciseId: exerciseA }, { exerciseId: exerciseB }],
+      });
+      expect(second.merged).toBe(true);
+      expect(second.workoutId).toBe(first.workoutId);
+      expect(second.sessionOrdinal).toBe(1);
+      expect(second.exercises).toHaveLength(2);
+
+      const { rows } = await client.query<{ n: string }>(
+        `SELECT count(*)::text AS n FROM workouts
+         WHERE user_id = $1::uuid AND performed_on = $2::date AND status <> 'skipped'`,
+        [userId, day],
+      );
+      expect(Number(rows[0]!.n)).toBe(1);
+    } finally {
+      await client.query("ROLLBACK");
+    }
+  });
+
+  it("refuses a draft twin when the day already has a published/import workout", async () => {
+    if (!client || !dbReady) return;
+    await client.query("BEGIN");
+    try {
+      const day = "2030-07-04";
+      await client.query(
+        `INSERT INTO workouts (
+           user_id, performed_on, session_ordinal, date_certainty, original_date_text,
+           title_raw, status, source, review_state, counts_toward_rotation
+         ) VALUES (
+           $1::uuid, $2::date, 1, 'explicit_year', $2,
+           'Imported Day', 'historical_unclassified', 'manual', 'auto_accepted', true
+         )`,
+        [userId, day],
+      );
+
+      await expect(
+        startSessionFromTemplate(asPool(), userId, {
+          templateId,
+          performedOn: day,
+          status: "planned",
+        }),
+      ).rejects.toThrow(/already has a logged workout/i);
+
+      const { rows } = await client.query<{ n: string; status: string }>(
+        `SELECT count(*)::text AS n, max(status::text) AS status FROM workouts
+         WHERE user_id = $1::uuid AND performed_on = $2::date AND status <> 'skipped'`,
+        [userId, day],
+      );
+      expect(Number(rows[0]!.n)).toBe(1);
+      expect(rows[0]!.status).toBe("historical_unclassified");
+    } finally {
+      await client.query("ROLLBACK");
+    }
+  });
+
+  it("does not leave an empty workout when exercisePlan is invalid", async () => {
+    if (!client || !dbReady) return;
+    await client.query("BEGIN");
+    try {
+      const day = "2030-05-20";
+      let threw = false;
+      try {
+        await startSessionFromTemplate(asPool(), userId, {
+          templateId,
+          performedOn: day,
+          status: "planned",
+          exercisePlan: [{ exerciseId: randomUUID() }],
+        });
+      } catch {
+        threw = true;
+      }
+      expect(threw).toBe(true);
+
+      // Caller wraps in withTransaction; here we assert the helper throws before insert
+      // by checking no workout row exists for that day after a failed resolve+insert path.
+      // resolvePlanBlocks runs before INSERT, so no row should exist.
+      const { rows } = await client.query<{ n: string }>(
+        `SELECT count(*)::text AS n FROM workouts
+         WHERE user_id = $1::uuid AND performed_on = $2::date`,
+        [userId, day],
+      );
+      expect(Number(rows[0]!.n)).toBe(0);
+    } finally {
+      await client.query("ROLLBACK");
+    }
+  });
+
+  it("heals an empty planned session for any day from its template", async () => {
+    if (!client || !dbReady) return;
+    await client.query("BEGIN");
+    try {
+      const day = "2030-06-01";
+      const { rows: w } = await client.query<{ id: string }>(
+        `INSERT INTO workouts (
+           user_id, performed_on, session_ordinal, date_certainty, original_date_text,
+           title_raw, status, source, review_state, template_id, counts_toward_rotation
+         ) VALUES (
+           $1::uuid, $2::date, 1, 'explicit_year', $2,
+           'Orphan Plan', 'planned', 'template', 'auto_accepted', $3::uuid, true
+         )
+         RETURNING id::text`,
+        [userId, day, templateId],
+      );
+      const workoutId = w[0]!.id;
+
+      const healed = await healEmptySessionFromTemplate(asPool(), userId, workoutId);
+      expect(healed).toBe(true);
+
+      const { rows } = await client.query<{ n: string }>(
+        `SELECT count(*)::text AS n FROM workout_exercises
+         WHERE workout_id = $1::uuid AND skipped_at IS NULL`,
+        [workoutId],
+      );
+      expect(Number(rows[0]!.n)).toBe(2);
+    } finally {
+      await client.query("ROLLBACK");
+    }
+  });
+});

@@ -1,4 +1,3 @@
-import Link from "next/link";
 import { withClient } from "@/lib/db/client";
 import { LOCAL_SEED_USER_ID } from "@/lib/db/seed";
 import { tryDb } from "@/lib/db/queries";
@@ -19,30 +18,21 @@ export default async function OnboardingPage() {
       : null;
 
   return (
-    <div className="space-y-8">
-      <div className="space-y-3">
-        <p className="font-[family-name:var(--font-sora)] text-xs font-semibold uppercase tracking-[0.2em] text-[var(--accent)]">
-          Onboarding
+    <div className="mx-auto max-w-2xl space-y-6">
+      <div className="space-y-2">
+        <h1 className="page-title text-3xl lg:text-4xl">Quick setup</h1>
+        <p className="page-lede text-sm lg:text-base">
+          A few questions so first workouts have sensible starting weights. You can change this anytime.
+          {result.ok && result.data.completed ? " You’re already set — saving updates your estimates." : ""}
         </p>
-        <h1 className="font-[family-name:var(--font-sora)] text-3xl font-semibold tracking-tight text-[var(--ink)]">
-          Starting profile
-        </h1>
-        <p className="max-w-2xl text-sm leading-relaxed text-[var(--ink-muted)]">
-          For new people (or a blank profile): answer a few gym questions and we estimate conservative first loads.
-          Once you log sessions, history takes over.{" "}
-          {result.ok && result.data.completed ? (
-            <span className="text-[var(--ink)]">You already completed this — saving again will refresh estimates.</span>
-          ) : null}
-        </p>
-        <Link href="/" className="text-sm text-[var(--accent)] hover:underline">
-          ← Home
-        </Link>
       </div>
 
       {!result.ok ? (
-        <p className="text-sm text-[var(--ink-muted)]">{result.error}</p>
+        <p className="text-sm text-[var(--ink-muted)]">Couldn’t load your profile right now.</p>
       ) : (
-        <OnboardingForm initial={initial} />
+        <div className="surface p-5 sm:p-6">
+          <OnboardingForm initial={initial} />
+        </div>
       )}
     </div>
   );

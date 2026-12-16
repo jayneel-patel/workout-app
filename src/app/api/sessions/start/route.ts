@@ -1,7 +1,11 @@
 import { NextResponse } from "next/server";
-import { withClient } from "@/lib/db/client";
+import { withTransaction } from "@/lib/db/client";
 import { LOCAL_SEED_USER_ID } from "@/lib/db/seed";
-import { startSessionFromTemplate, type SessionLaunchStatus } from "@/lib/sessions/startSession";
+import {
+  startSessionFromTemplate,
+  type SessionExercisePlanItem,
+  type SessionLaunchStatus,
+} from "@/lib/sessions/startSession";
 import { todayIso } from "@/lib/workouts/paths";
 
 export const dynamic = "force-dynamic";
@@ -13,6 +17,8 @@ export async function POST(req: Request) {
     title?: string;
     status?: SessionLaunchStatus;
     variantOverrides?: { templateExerciseId?: string; position?: number; variantId: string | null }[];
+    exercisePlan?: SessionExercisePlanItem[];
+    mergeSameDay?: boolean;
   };
   try {
     body = await req.json();
@@ -25,16 +31,18 @@ export async function POST(req: Request) {
   }
 
   try {
-    const result = await withClient((client) =>
+    const result = await withTransaction((client) =>
       startSessionFromTemplate(client, LOCAL_SEED_USER_ID, {
         templateId: body.templateId!,
         performedOn: body.performedOn ?? todayIso(),
         title: body.title,
         status: body.status,
         variantOverrides: body.variantOverrides,
+        exercisePlan: body.exercisePlan,
+        mergeSameDay: body.mergeSameDay,
       }),
     );
-    return NextResponse.json(result, { status: 201 });
+    return NextResponse.json(result, { status: result.merged ? 200 : 201 });
   } catch (err) {
     const message = err instanceof Error ? err.message : "Failed to start session";
     return NextResponse.json({ error: message }, { status: 400 });

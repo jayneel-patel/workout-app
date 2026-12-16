@@ -1,46 +1,137 @@
 "use client";
 
 import { useRouter } from "next/navigation";
-import { useState, useTransition } from "react";
+import { useEffect, useState, useTransition } from "react";
+import { newClientId } from "@/lib/id";
 import { todayIso } from "@/lib/workouts/paths";
 
 type VariantOpt = { id: string; name: string };
+type CatalogExercise = { id: string; name: string; uses: number };
 
 type Row = {
-  templateExerciseId: string;
-  position: number;
+  key: string;
+  exerciseId: string;
+  exerciseName: string;
+  variantId: string;
+  variants: VariantOpt[];
+  defaultSets: number | null;
+  targetRepsMin: number | null;
+  targetRepsMax: number | null;
+};
+
+function toRow(ex: {
+  templateExerciseId?: string;
   exerciseId: string;
   exerciseName: string;
   variantId: string | null;
-  variantName: string | null;
   variants: VariantOpt[];
-};
+  defaultSets?: number | null;
+  targetRepsMin?: number | null;
+  targetRepsMax?: number | null;
+}): Row {
+  return {
+    key: ex.templateExerciseId ?? newClientId(),
+    exerciseId: ex.exerciseId,
+    exerciseName: ex.exerciseName,
+    variantId: ex.variantId ?? "",
+    variants: ex.variants,
+    defaultSets: ex.defaultSets ?? null,
+    targetRepsMin: ex.targetRepsMin ?? null,
+    targetRepsMax: ex.targetRepsMax ?? null,
+  };
+}
 
 export function SessionSetupForm({
   templateId,
-  exercises,
+  exercises: initial,
+  catalog: catalogProp = [],
 }: {
   templateId: string;
-  exercises: Row[];
+  exercises: {
+    templateExerciseId: string;
+    position: number;
+    exerciseId: string;
+    exerciseName: string;
+    variantId: string | null;
+    variantName: string | null;
+    variants: VariantOpt[];
+    defaultSets?: number | null;
+    targetRepsMin?: number | null;
+    targetRepsMax?: number | null;
+  }[];
+  catalog?: CatalogExercise[];
 }) {
+  const catalog = catalogProp ?? [];
   const router = useRouter();
   const [pending, startTransition] = useTransition();
   const [error, setError] = useState<string | null>(null);
   const [date, setDate] = useState(todayIso());
   const [status, setStatus] = useState<"in_progress" | "planned">("in_progress");
-  const [picks, setPicks] = useState<Record<string, string>>(() => {
-    const init: Record<string, string> = {};
-    for (const ex of exercises) init[ex.templateExerciseId] = ex.variantId ?? "";
+  const [rows, setRows] = useState<Row[]>(() => initial.map(toRow));
+  const [addExerciseId, setAddExerciseId] = useState(catalog[0]?.id ?? "");
+  const [variantsByExercise, setVariantsByExercise] = useState<Record<string, VariantOpt[]>>(() => {
+    const init: Record<string, VariantOpt[]> = {};
+    for (const ex of initial) init[ex.exerciseId] = ex.variants;
     return init;
   });
 
+  useEffect(() => {
+    const ids = [...new Set(rows.map((r) => r.exerciseId).filter(Boolean))];
+    for (const id of ids) {
+      if (variantsByExercise[id]) continue;
+      void fetch(`/api/exercises/${id}/variants`)
+        .then((r) => r.json())
+        .then((data: { variants?: VariantOpt[] }) => {
+          setVariantsByExercise((prev) => (prev[id] ? prev : { ...prev, [id]: data.variants ?? [] }));
+        })
+        .catch(() => {
+          setVariantsByExercise((prev) => (prev[id] ? prev : { ...prev, [id]: [] }));
+        });
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [rows.map((r) => r.exerciseId).join(",")]);
+
+  function removeRow(key: string) {
+    setRows((prev) => prev.filter((r) => r.key !== key));
+  }
+
+  function addRow() {
+    if (!addExerciseId) return;
+    const cat = catalog.find((c) => c.id === addExerciseId);
+    if (!cat) return;
+    if (rows.some((r) => r.exerciseId === addExerciseId)) {
+      setError("That move is already in today’s plan");
+      return;
+    }
+    setError(null);
+    setRows((prev) => [
+      ...prev,
+      {
+        key: newClientId(),
+        exerciseId: cat.id,
+        exerciseName: cat.name,
+        variantId: "",
+        variants: variantsByExercise[cat.id] ?? [],
+        defaultSets: null,
+        targetRepsMin: null,
+        targetRepsMax: null,
+      },
+    ]);
+  }
+
   function start() {
     setError(null);
+    if (!rows.length) {
+      setError("Add at least one exercise before starting");
+      return;
+    }
     startTransition(async () => {
-      const variantOverrides = exercises.map((ex) => ({
-        templateExerciseId: ex.templateExerciseId,
-        position: ex.position,
-        variantId: picks[ex.templateExerciseId] ? picks[ex.templateExerciseId]! : null,
+      const exercisePlan = rows.map((r) => ({
+        exerciseId: r.exerciseId,
+        variantId: r.variantId || null,
+        defaultSets: r.defaultSets,
+        targetRepsMin: r.targetRepsMin,
+        targetRepsMax: r.targetRepsMax,
       }));
 
       const res = await fetch("/api/sessions/start", {
@@ -50,12 +141,12 @@ export function SessionSetupForm({
           templateId,
           performedOn: date,
           status,
-          variantOverrides,
+          exercisePlan,
         }),
       });
       const data = await res.json();
       if (!res.ok) {
-        setError(data.error ?? "Failed to start");
+        setError(data.error ?? "Couldn’t start — try again");
         return;
       }
       if (status === "planned") {
@@ -64,85 +155,123 @@ export function SessionSetupForm({
         return;
       }
       router.push(data.sessionPath ?? `/session/${data.workoutId}`);
+      router.refresh();
     });
   }
 
   return (
     <div className="space-y-6">
       <div className="flex flex-wrap items-end gap-3">
-        <label className="space-y-1 text-sm">
+        <label className="space-y-1.5 text-sm">
           <span className="text-[var(--ink-muted)]">Date</span>
           <input
             type="date"
             value={date}
             onChange={(e) => setDate(e.target.value)}
-            className="block rounded-md border border-[var(--line)] bg-[var(--bg-elevated)] px-3 py-2 text-[var(--ink)]"
+            className="block min-h-[48px] rounded-[var(--radius)] border border-[var(--line)] bg-[var(--bg-elevated)] px-3 py-2 text-[var(--ink)]"
           />
         </label>
         <div className="flex gap-2 pb-0.5">
           <button
             type="button"
             onClick={() => setStatus("in_progress")}
-            className={`rounded-md px-3 py-2 text-xs font-medium ${
+            className={`min-h-[48px] rounded-[var(--radius)] px-4 text-sm font-medium ${
               status === "in_progress"
-                ? "bg-[var(--accent)] text-white"
+                ? "bg-[var(--accent)] text-[var(--on-accent)]"
                 : "border border-[var(--line)] text-[var(--ink-muted)]"
             }`}
           >
-            Start now
+            Train now
           </button>
           <button
             type="button"
             onClick={() => setStatus("planned")}
-            className={`rounded-md px-3 py-2 text-xs font-medium ${
+            className={`min-h-[48px] rounded-[var(--radius)] px-4 text-sm font-medium ${
               status === "planned"
-                ? "bg-[var(--accent)] text-white"
+                ? "bg-[var(--accent)] text-[var(--on-accent)]"
                 : "border border-[var(--line)] text-[var(--ink-muted)]"
             }`}
           >
-            Plan only
+            Schedule
           </button>
         </div>
       </div>
 
-      <ul className="divide-y divide-[var(--line)]/70">
-        {exercises.map((ex) => (
-          <li key={ex.templateExerciseId} className="flex flex-wrap items-center justify-between gap-3 py-3">
-            <div>
-              <p className="text-sm font-medium text-[var(--ink)]">
-                {ex.position}. {ex.exerciseName}
-              </p>
-              {ex.variantName ? (
-                <p className="text-xs text-[var(--ink-muted)]">Template default · {ex.variantName}</p>
-              ) : null}
-            </div>
-            <select
-              value={picks[ex.templateExerciseId] ?? ""}
-              onChange={(e) =>
-                setPicks((prev) => ({ ...prev, [ex.templateExerciseId]: e.target.value }))
-              }
-              className="min-w-[12rem] rounded-md border border-[var(--line)] bg-[var(--bg-elevated)] px-3 py-2 text-sm text-[var(--ink)]"
-            >
-              <option value="">Any / undecided</option>
-              {ex.variants.map((v) => (
-                <option key={v.id} value={v.id}>
-                  {v.name}
-                </option>
-              ))}
-            </select>
-          </li>
-        ))}
-      </ul>
+      <div className="space-y-2">
+        <div className="flex items-baseline justify-between gap-2">
+          <h2 className="font-[family-name:var(--font-sora)] text-lg font-semibold text-[var(--ink)]">
+            Today’s plan
+          </h2>
+          <p className="text-xs text-[var(--ink-muted)]">Add or remove before you start</p>
+        </div>
 
-      {error ? <p className="text-sm text-red-600">{error}</p> : null}
+        <ul className="surface divide-y divide-[var(--line)] overflow-hidden">
+          {rows.length === 0 ? (
+            <li className="px-3 py-3 text-sm text-[var(--ink-muted)]">No exercises yet — add one below.</li>
+          ) : (
+            rows.map((ex, idx) => {
+              const variants = variantsByExercise[ex.exerciseId] ?? ex.variants;
+              return (
+                <li key={ex.key} className="flex flex-wrap items-center gap-2 px-3 py-2">
+                  <span className="w-5 text-xs tabular-nums text-[var(--ink-muted)]">{idx + 1}</span>
+                  <p className="min-w-0 flex-1 text-sm font-medium text-[var(--ink)]">{ex.exerciseName}</p>
+                  <select
+                    value={ex.variantId}
+                    onChange={(e) =>
+                      setRows((prev) =>
+                        prev.map((r) => (r.key === ex.key ? { ...r, variantId: e.target.value } : r)),
+                      )
+                    }
+                    className="h-9 max-w-[11rem] rounded-lg border border-[var(--line)] bg-[var(--control)] px-2 text-sm text-[var(--ink)]"
+                  >
+                    <option value="">Any setup</option>
+                    {variants.map((v) => (
+                      <option key={v.id} value={v.id}>
+                        {v.name}
+                      </option>
+                    ))}
+                  </select>
+                  <button
+                    type="button"
+                    onClick={() => removeRow(ex.key)}
+                    className="h-9 px-2 text-sm text-[var(--ink-muted)] hover:text-[var(--danger)]"
+                  >
+                    Remove
+                  </button>
+                </li>
+              );
+            })
+          )}
+        </ul>
+
+        <div className="flex flex-col gap-2 sm:flex-row sm:items-center">
+          <select
+            value={addExerciseId}
+            onChange={(e) => setAddExerciseId(e.target.value)}
+            className="h-10 flex-1 rounded-lg border border-[var(--line)] bg-[var(--control)] px-3 text-sm text-[var(--ink)]"
+          >
+            {catalog.map((c) => (
+              <option key={c.id} value={c.id}>
+                {c.name}
+                {c.uses ? ` · ${c.uses}` : ""}
+              </option>
+            ))}
+          </select>
+          <button type="button" onClick={addRow} className="btn-secondary !min-h-0">
+            Add to plan
+          </button>
+        </div>
+      </div>
+
+      {error ? <p className="text-sm text-[var(--danger)]">{error}</p> : null}
 
       <button
         type="button"
-        disabled={pending}
+        disabled={pending || rows.length === 0}
         onClick={start}
-        className="rounded-md bg-[var(--accent)] px-4 py-2.5 text-sm font-medium text-white disabled:opacity-60"
+        className="btn-primary w-full disabled:opacity-60 sm:w-auto"
       >
-        {pending ? "Starting…" : status === "planned" ? "Schedule session" : "Start session"}
+        {pending ? "Starting…" : status === "planned" ? "Save for later" : "Start workout"}
       </button>
     </div>
   );

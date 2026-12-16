@@ -139,6 +139,7 @@ export interface WorkoutDetail {
   performedOn: string;
   sessionOrdinal: number;
   titleRaw: string | null;
+  status: string;
   originalDateText: string;
   locationRaw: string[] | null;
   gymName: string | null;
@@ -188,6 +189,12 @@ export async function listRecentWorkouts(
      LEFT JOIN workout_exercises we ON we.workout_id = w.id
      LEFT JOIN workout_sets ws ON ws.workout_exercise_id = we.id
      WHERE w.user_id = $1::uuid
+       AND w.status IN (
+         'historical_unclassified',
+         'completed_as_prescribed',
+         'modified',
+         'supplemental'
+       )
      GROUP BY w.id, w.performed_on, w.session_ordinal, w.title_raw, g.name
      ORDER BY w.performed_on DESC, w.session_ordinal DESC
      LIMIT $2`,
@@ -278,6 +285,12 @@ export async function resolveWorkoutId(
   const { rows } = await pool.query<{ id: string }>(
     `SELECT id::text FROM workouts
      WHERE user_id = $1::uuid AND performed_on = $2::date AND session_ordinal = $3
+       AND status IN (
+         'historical_unclassified',
+         'completed_as_prescribed',
+         'modified',
+         'supplemental'
+       )
      LIMIT 1`,
     [userId, performedOn, sessionOrdinal],
   );
@@ -321,12 +334,13 @@ export async function getWorkoutDetail(
     performed_on: string;
     session_ordinal: number;
     title_raw: string | null;
+    status: string;
     original_date_text: string;
     location_raw: string[] | null;
     gym_name: string | null;
   }>(
-    `SELECT w.id::text, w.performed_on::text, w.session_ordinal, w.title_raw, w.original_date_text, w.location_raw,
-            g.name AS gym_name
+    `SELECT w.id::text, w.performed_on::text, w.session_ordinal, w.title_raw, w.status::text,
+            w.original_date_text, w.location_raw, g.name AS gym_name
      FROM workouts w
      LEFT JOIN gyms g ON g.id = w.gym_id
      WHERE w.id = $1::uuid AND w.user_id = $2::uuid`,
@@ -355,6 +369,7 @@ export async function getWorkoutDetail(
     id: head[0].id,
     performedOn: head[0].performed_on,
     sessionOrdinal: head[0].session_ordinal,
+    status: head[0].status,
     titleRaw: head[0].title_raw,
     originalDateText: head[0].original_date_text,
     locationRaw: head[0].location_raw,
