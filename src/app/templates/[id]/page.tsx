@@ -39,12 +39,12 @@ export default async function TemplateDetailPage({
             </h1>
             {t.notes ? <p className="mt-2 text-sm text-[var(--ink-muted)]">{t.notes}</p> : null}
           </div>
-          <div className="flex flex-wrap items-center gap-3">
+          <div className="flex flex-wrap items-center gap-2.5">
             <Link
               href={`/templates/${t.id}/edit`}
-              className="text-sm text-[var(--ink-muted)] hover:text-[var(--accent)]"
+              className="btn-secondary !min-h-[44px] px-4 text-sm md:!min-h-0 md:py-2"
             >
-              Edit
+              Edit plan
             </Link>
             <ArchiveButton templateId={t.id} />
             <StartSessionButton templateId={t.id} />

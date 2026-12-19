@@ -629,6 +629,7 @@ export async function getActiveSession(
     variantId: string | null;
     variantName: string | null;
     originalLabel: string | null;
+    supersetGroupId: string | null;
     order: number;
     defaultSets: number | null;
     targetRepsMin: number | null;
@@ -674,6 +675,7 @@ export async function getActiveSession(
     variant_id: string | null;
     variant_name: string | null;
     original_label: string | null;
+    superset_group_id: string | null;
     exercise_order: number;
     default_sets: number | null;
     target_reps_min: number | null;
@@ -681,6 +683,7 @@ export async function getActiveSession(
   }>(
     `SELECT we.id::text, we.exercise_id::text, e.canonical_name AS exercise_name,
             we.variant_id::text, v.name AS variant_name, we.original_label,
+            we.superset_group_id::text,
             we.exercise_order, te.default_sets, te.target_reps_min, te.target_reps_max
      FROM workout_exercises we
      JOIN exercises e ON e.id = we.exercise_id
@@ -724,6 +727,7 @@ export async function getActiveSession(
       variantId: b.variant_id,
       variantName: b.variant_name,
       originalLabel: b.original_label,
+      supersetGroupId: b.superset_group_id,
       order: b.exercise_order,
       defaultSets: b.default_sets,
       targetRepsMin: b.target_reps_min,

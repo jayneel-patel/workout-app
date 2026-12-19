@@ -65,7 +65,15 @@ export default async function TemplatesPage({
                     : ""}
                 </p>
               </div>
-              <StartSessionButton templateId={t.id} />
+              <div className="flex shrink-0 items-center gap-2">
+                <Link
+                  href={`/templates/${t.id}/edit`}
+                  className="btn-secondary !min-h-[44px] px-3 text-sm md:!min-h-0 md:py-2"
+                >
+                  Edit
+                </Link>
+                <StartSessionButton templateId={t.id} />
+              </div>
             </li>
           ))}
         </ul>

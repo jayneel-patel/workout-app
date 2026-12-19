@@ -7,6 +7,7 @@ import {
   suggestNextSet,
 } from "@/lib/sessions/adaptSets";
 import { SKIP_REASONS } from "@/lib/sessions/skipReasons";
+import { computeWeightedReps } from "@/lib/sessions/weightedReps";
 import { InlineStepper } from "./Stepper";
 
 type SetRow = {
@@ -27,6 +28,7 @@ type ExerciseBlock = {
   variantId: string | null;
   variantName: string | null;
   variants: VariantOpt[];
+  supersetGroupId: string | null;
   defaultSets: number | null;
   targetRepsMin: number | null;
   targetRepsMax: number | null;
@@ -38,6 +40,7 @@ type ExerciseBlock = {
 
 type CatalogExercise = { id: string; name: string; uses: number };
 type Substitute = { exerciseId: string; exerciseName: string; uses: number; muscleGroup: string | null };
+type NextMovement = { exerciseId: string; exerciseName: string; muscleGroup: string | null; reason: string };
 type EditPair = { weight: string; reps: string };
 
 function draftFromSuggestion(
@@ -81,6 +84,7 @@ function blockFromAddResponse(data: {
   exerciseName: string;
   variantId: string | null;
   variantName: string | null;
+  supersetGroupId?: string | null;
   suggestion: { label: string; weight: number | null; reps: number | null };
 }): ExerciseBlock {
   return {
@@ -90,6 +94,7 @@ function blockFromAddResponse(data: {
     variantId: data.variantId,
     variantName: data.variantName,
     variants: [],
+    supersetGroupId: data.supersetGroupId ?? null,
     defaultSets: null,
     targetRepsMin: null,
     targetRepsMax: null,
@@ -115,6 +120,13 @@ function editsFromExercises(list: ExerciseBlock[]): Record<string, EditPair> {
 
 function unitSuffix(unit: string): string | undefined {
   return unit === "kg" ? "kg" : undefined;
+}
+
+function parseOptionalNumber(raw: string): number | null {
+  const t = raw.trim();
+  if (!t) return null;
+  const n = Number(t);
+  return Number.isFinite(n) ? n : null;
 }
 
 export function SessionRunner({
@@ -153,14 +165,45 @@ export function SessionRunner({
   const [skipReason, setSkipReason] = useState<string>(SKIP_REASONS[0].id);
   const [substitutes, setSubstitutes] = useState<Substitute[] | null>(null);
   const [addExerciseId, setAddExerciseId] = useState(catalog[0]?.id ?? "");
+
+  // Superset inline picker state
+  const [supersetAnchorId, setSupersetAnchorId] = useState<string | null>(null);
+  const [supersetCatalogId, setSupersetCatalogId] = useState(catalog[0]?.id ?? "");
+
+  // "Suggest next movement" state
+  const [nextSuggestions, setNextSuggestions] = useState<NextMovement[] | null>(null);
+  const [loadingNext, setLoadingNext] = useState(false);
+
+  // Touch + mouse drag-to-reorder state
+  const [draggingId, setDraggingId] = useState<string | null>(null);
+  const draggingIdRef = useRef<string | null>(null);
+  const dragChangedRef = useRef(false);
+  const exercisesRef = useRef(exercises);
+  const sectionRefs = useRef<Map<string, HTMLElement>>(new Map());
+
   const saveTimers = useRef<Record<string, ReturnType<typeof setTimeout>>>({});
   const active = status === "in_progress" || status === "planned";
+
+  useEffect(() => {
+    exercisesRef.current = exercises;
+  }, [exercises]);
 
   useEffect(() => {
     return () => {
       for (const t of Object.values(saveTimers.current)) clearTimeout(t);
     };
   }, []);
+
+  // Count how many exercises belong to each superset group so lone ids never render as supersets
+  const supersetGroupCounts = useMemo(() => {
+    const counts = new Map<string, number>();
+    for (const ex of exercises) {
+      if (ex.supersetGroupId) {
+        counts.set(ex.supersetGroupId, (counts.get(ex.supersetGroupId) ?? 0) + 1);
+      }
+    }
+    return counts;
+  }, [exercises]);
 
   function refreshDrafts(nextLighter: boolean, current: ExerciseBlock[]) {
     const nextDrafts: Record<string, EditPair> = {};
@@ -174,8 +217,27 @@ export function SessionRunner({
     setReasons(nextReasons);
   }
 
-  function adoptExercise(block: ExerciseBlock) {
-    setExercises((prev) => [...prev, block]);
+  function adoptExercise(block: ExerciseBlock, supersetAnchor?: string | null) {
+    setExercises((prev) => {
+      if (!supersetAnchor || !block.supersetGroupId) {
+        return [...prev, block];
+      }
+      const groupId = block.supersetGroupId;
+      const tagged = prev.map((ex) =>
+        ex.workoutExerciseId === supersetAnchor ? { ...ex, supersetGroupId: groupId } : ex,
+      );
+      let insertAfterIdx = tagged.findIndex((ex) => ex.workoutExerciseId === supersetAnchor);
+      if (insertAfterIdx < 0) return [...tagged, block];
+      for (let i = insertAfterIdx + 1; i < tagged.length; i++) {
+        if (tagged[i]!.supersetGroupId === groupId) insertAfterIdx = i;
+        else break;
+      }
+      return [
+        ...tagged.slice(0, insertAfterIdx + 1),
+        block,
+        ...tagged.slice(insertAfterIdx + 1),
+      ];
+    });
     const d = draftFromSuggestion(block, lighterDay, []);
     setDrafts((prev) => ({
       ...prev,
@@ -188,7 +250,7 @@ export function SessionRunner({
     () =>
       lighterDay
         ? "Lighter day on — new-set suggestions are scaled down."
-        : "Tap weight or reps to adjust. Changes save automatically.",
+        : "Tap weight or reps to adjust. Drag ⋮⋮ to reorder.",
     [lighterDay],
   );
 
@@ -339,20 +401,36 @@ export function SessionRunner({
         setError(data.error ?? "Couldn’t remove that move");
         return;
       }
-      setExercises((prev) => prev.filter((ex) => ex.workoutExerciseId !== workoutExerciseId));
+      setExercises((prev) => {
+        const removed = prev.find((ex) => ex.workoutExerciseId === workoutExerciseId);
+        const remaining = prev.filter((ex) => ex.workoutExerciseId !== workoutExerciseId);
+        if (!removed?.supersetGroupId) return remaining;
+        const leftInGroup = remaining.filter((ex) => ex.supersetGroupId === removed.supersetGroupId);
+        if (leftInGroup.length <= 1) {
+          return remaining.map((ex) =>
+            ex.supersetGroupId === removed.supersetGroupId
+              ? { ...ex, supersetGroupId: null }
+              : ex,
+          );
+        }
+        return remaining;
+      });
       setSkipTarget(null);
       setSubstitutes(data.substitutes ?? []);
       router.refresh();
     });
   }
 
-  function addExercise(exerciseId: string) {
+  function addExercise(exerciseId: string, supersetWithWorkoutExerciseId?: string | null) {
     setError(null);
     startTransition(async () => {
       const res = await fetch(`/api/sessions/${workoutId}/exercises`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ exerciseId }),
+        body: JSON.stringify({
+          exerciseId,
+          supersetWithWorkoutExerciseId: supersetWithWorkoutExerciseId ?? null,
+        }),
       });
       const data = await res.json();
       if (!res.ok) {
@@ -369,10 +447,170 @@ export function SessionRunner({
       } catch {
         /* optional */
       }
-      adoptExercise({ ...blockFromAddResponse(data), variants });
+      adoptExercise({ ...blockFromAddResponse(data), variants }, supersetWithWorkoutExerciseId);
       setSubstitutes(null);
+      setSupersetAnchorId(null);
+      setNextSuggestions((prev) =>
+        prev ? prev.filter((s) => s.exerciseId !== exerciseId) : prev,
+      );
       router.refresh();
     });
+  }
+
+  function pairExistingSuperset(anchorId: string, targetWorkoutExerciseId: string) {
+    setError(null);
+    startTransition(async () => {
+      const res = await fetch(
+        `/api/sessions/${workoutId}/exercises/${targetWorkoutExerciseId}/superset`,
+        {
+          method: "PATCH",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ pairWithWorkoutExerciseId: anchorId }),
+        },
+      );
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) {
+        setError(data.error ?? "Couldn’t pair superset");
+        return;
+      }
+      const groupId: string | null = data.supersetGroupId ?? null;
+      const orderedIds: string[] = Array.isArray(data.orderedIds) ? data.orderedIds : [];
+      setExercises((prev) => {
+        const byId = new Map(
+          prev.map((ex) => {
+            if (
+              ex.workoutExerciseId === anchorId ||
+              ex.workoutExerciseId === targetWorkoutExerciseId
+            ) {
+              return [ex.workoutExerciseId, { ...ex, supersetGroupId: groupId }] as const;
+            }
+            return [ex.workoutExerciseId, ex] as const;
+          }),
+        );
+        if (orderedIds.length === prev.length) {
+          return orderedIds.map((id) => byId.get(id)!).filter(Boolean);
+        }
+        return [...byId.values()];
+      });
+      setSupersetAnchorId(null);
+      router.refresh();
+    });
+  }
+
+  function unlinkSuperset(workoutExerciseId: string) {
+    setError(null);
+    startTransition(async () => {
+      const res = await fetch(`/api/sessions/${workoutId}/exercises/${workoutExerciseId}/superset`, {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ pairWithWorkoutExerciseId: null }),
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) {
+        setError(data.error ?? "Couldn’t unlink superset");
+        return;
+      }
+      setExercises((prev) => {
+        const target = prev.find((ex) => ex.workoutExerciseId === workoutExerciseId);
+        const oldGroup = target?.supersetGroupId ?? null;
+        const cleared = prev.map((ex) =>
+          ex.workoutExerciseId === workoutExerciseId ? { ...ex, supersetGroupId: null } : ex,
+        );
+        if (!oldGroup) return cleared;
+        const left = cleared.filter((ex) => ex.supersetGroupId === oldGroup);
+        if (left.length <= 1) {
+          return cleared.map((ex) =>
+            ex.supersetGroupId === oldGroup ? { ...ex, supersetGroupId: null } : ex,
+          );
+        }
+        return cleared;
+      });
+      router.refresh();
+    });
+  }
+
+  async function persistOrder(orderedIds: string[]) {
+    try {
+      const res = await fetch(`/api/sessions/${workoutId}/exercises/reorder`, {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ orderedIds }),
+      });
+      if (!res.ok) {
+        const data = await res.json().catch(() => ({}));
+        setError(data.error ?? "Couldn’t save exercise order");
+      } else {
+        router.refresh();
+      }
+    } catch {
+      setError("Couldn’t save exercise order");
+    }
+  }
+
+  function handleDragStart(e: React.PointerEvent<HTMLButtonElement>, id: string) {
+    if (!active || pending) return;
+    e.preventDefault();
+    e.currentTarget.setPointerCapture(e.pointerId);
+    draggingIdRef.current = id;
+    dragChangedRef.current = false;
+    setDraggingId(id);
+  }
+
+  function handleDragMove(e: React.PointerEvent<HTMLButtonElement>) {
+    const activeDrag = draggingIdRef.current;
+    if (!activeDrag) return;
+    const pointerY = e.clientY;
+    const current = exercisesRef.current;
+    const fromIdx = current.findIndex((ex) => ex.workoutExerciseId === activeDrag);
+    if (fromIdx < 0) return;
+
+    for (let i = 0; i < current.length; i++) {
+      if (i === fromIdx) continue;
+      const el = sectionRefs.current.get(current[i]!.workoutExerciseId);
+      if (!el) continue;
+      const rect = el.getBoundingClientRect();
+      const mid = rect.top + rect.height / 2;
+      if ((i < fromIdx && pointerY < mid) || (i > fromIdx && pointerY > mid)) {
+        const reordered = [...current];
+        const [moved] = reordered.splice(fromIdx, 1);
+        reordered.splice(i, 0, moved!);
+        exercisesRef.current = reordered;
+        dragChangedRef.current = true;
+        setExercises(reordered);
+        break;
+      }
+    }
+  }
+
+  function handleDragEnd(e: React.PointerEvent<HTMLButtonElement>) {
+    if (!draggingIdRef.current) return;
+    if (e.currentTarget.hasPointerCapture(e.pointerId)) {
+      e.currentTarget.releasePointerCapture(e.pointerId);
+    }
+    draggingIdRef.current = null;
+    setDraggingId(null);
+    if (dragChangedRef.current) {
+      dragChangedRef.current = false;
+      void persistOrder(exercisesRef.current.map((ex) => ex.workoutExerciseId));
+    }
+  }
+
+  async function fetchNextMovementSuggestions() {
+    setError(null);
+    setLoadingNext(true);
+    try {
+      const res = await fetch(`/api/sessions/${workoutId}/suggest-next`);
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) {
+        setError(data.error ?? "Couldn’t suggest next movement");
+        return;
+      }
+      setNextSuggestions(data.suggestions ?? []);
+    } catch {
+      setError("Couldn’t suggest next movement");
+    } finally {
+      setLoadingNext(false);
+    }
   }
 
   function changeVariant(workoutExerciseId: string, variantId: string) {
@@ -499,15 +737,85 @@ export function SessionRunner({
         </button>
       </div>
 
-      {exercises.map((ex) => {
+      {exercises.map((ex, idx) => {
         const draft = drafts[ex.workoutExerciseId] ?? { weight: "", reps: "" };
         const reason = reasons[ex.workoutExerciseId] ?? ex.suggestionLabel;
         const isSkipping = skipTarget === ex.workoutExerciseId;
+        const isPickingSuperset = supersetAnchorId === ex.workoutExerciseId;
         const weightUnit = ex.sets[0] ? unitSuffix(ex.sets[0].weightUnit) : undefined;
 
+        const inSuperset =
+          !!ex.supersetGroupId && (supersetGroupCounts.get(ex.supersetGroupId) ?? 0) >= 2;
+        const prevGroup = idx > 0 ? exercises[idx - 1]!.supersetGroupId : null;
+        const isSupersetStart = inSuperset && ex.supersetGroupId !== prevGroup;
+        const isDragging = draggingId === ex.workoutExerciseId;
+
+        // Live weighted reps calculation from current edited set values
+        const liveSets = ex.sets.map((s) => {
+          const edit = setEdits[s.id];
+          return {
+            weight: edit ? parseOptionalNumber(edit.weight) : s.weight,
+            reps: edit ? parseOptionalNumber(edit.reps) : s.reps,
+          };
+        });
+        const repSummary = computeWeightedReps(liveSets, ex.suggestionWeight);
+
+        // Other active exercises in this workout available to pair into this superset
+        const pairableExisting = exercises.filter(
+          (other) =>
+            other.workoutExerciseId !== ex.workoutExerciseId &&
+            (!ex.supersetGroupId || other.supersetGroupId !== ex.supersetGroupId),
+        );
+
         return (
-          <section key={ex.workoutExerciseId} className="space-y-2.5 border-t border-[var(--line)] pt-4">
+          <section
+            key={ex.workoutExerciseId}
+            ref={(el) => {
+              if (el) sectionRefs.current.set(ex.workoutExerciseId, el);
+              else sectionRefs.current.delete(ex.workoutExerciseId);
+            }}
+            className={`space-y-2.5 border-t border-[var(--line)] pt-4 transition ${
+              inSuperset
+                ? "border-l-[3px] border-l-[var(--accent)] pl-3"
+                : ""
+            } ${
+              isDragging
+                ? "rounded-[var(--radius)] bg-[var(--accent-soft)]/25 px-2 pb-3 ring-1 ring-[var(--accent)]"
+                : ""
+            }`}
+          >
+            {inSuperset ? (
+              <div className="flex items-center justify-between gap-2">
+                <span className="text-[10px] font-semibold uppercase tracking-[0.14em] text-[var(--accent)]">
+                  {isSupersetStart ? "Superset" : "Superset · paired"}
+                </span>
+                {active ? (
+                  <button
+                    type="button"
+                    disabled={pending}
+                    onClick={() => unlinkSuperset(ex.workoutExerciseId)}
+                    className="text-[11px] text-[var(--ink-muted)] hover:text-[var(--ink)] disabled:opacity-50"
+                  >
+                    Unlink
+                  </button>
+                ) : null}
+              </div>
+            ) : null}
+
             <div className="flex flex-wrap items-center gap-2">
+              {active && exercises.length > 1 ? (
+                <button
+                  type="button"
+                  aria-label={`Drag to reorder ${ex.exerciseName}`}
+                  onPointerDown={(e) => handleDragStart(e, ex.workoutExerciseId)}
+                  onPointerMove={handleDragMove}
+                  onPointerUp={handleDragEnd}
+                  onPointerCancel={handleDragEnd}
+                  className="flex h-9 w-7 shrink-0 touch-none select-none cursor-grab items-center justify-center rounded-md text-base leading-none text-[var(--ink-muted)] hover:bg-[var(--bg-elevated)] hover:text-[var(--ink)] active:cursor-grabbing"
+                >
+                  ⋮⋮
+                </button>
+              ) : null}
               <h2 className="min-w-0 flex-1 font-[family-name:var(--font-sora)] text-base font-semibold text-[var(--ink)] sm:text-lg">
                 {ex.exerciseName}
               </h2>
@@ -544,6 +852,17 @@ export function SessionRunner({
                 <span className="text-sm text-[var(--ink-muted)]">{ex.variantName}</span>
               ) : null}
             </div>
+
+            {!isSkipping && ex.sets.length > 0 ? (
+              <div className="flex flex-wrap items-center gap-2 text-xs tabular-nums">
+                <span className="rounded-md bg-[var(--accent-soft)] px-2 py-0.5 font-medium text-[var(--accent)]">
+                  {repSummary.weightedTotal} weighted reps
+                </span>
+                {repSummary.weightedTotal !== repSummary.rawTotal ? (
+                  <span className="text-[var(--ink-muted)]">{repSummary.rawTotal} actual</span>
+                ) : null}
+              </div>
+            ) : null}
 
             {!isSkipping && ex.sets.length === 0 ? (
               <p className="text-xs text-[var(--ink-muted)]">Suggested next: {reason}</p>
@@ -591,15 +910,16 @@ export function SessionRunner({
                   <span>Weight</span>
                   <span className="text-center">×</span>
                   <span>Reps</span>
-                  <span className="sr-only">Status</span>
+                  <span className="sr-only">Actions</span>
                 </div>
                 <ul>
-                  {ex.sets.map((s) => {
+                  {ex.sets.map((s, setIdx) => {
                     const edit = setEdits[s.id] ?? {
                       weight: s.weight != null ? String(s.weight) : "",
                       reps: s.reps != null ? String(s.reps) : "",
                     };
                     const st = setStatus[s.id];
+                    const detail = repSummary.perSet[setIdx];
                     if (!active) {
                       return (
                         <li
@@ -621,7 +941,14 @@ export function SessionRunner({
                         key={s.id}
                         className="grid grid-cols-[2rem_1fr_auto_1fr_2.5rem] items-center gap-1 border-t border-[var(--line)] px-2 py-1.5 first:border-t-0 sm:grid-cols-[2.5rem_1fr_auto_1fr_3rem] sm:px-3"
                       >
-                        <span className="text-sm tabular-nums text-[var(--ink-muted)]">{s.setNumber}</span>
+                        <div className="flex flex-col leading-tight">
+                          <span className="text-sm tabular-nums text-[var(--ink-muted)]">{s.setNumber}</span>
+                          {detail && detail.scale !== 1 ? (
+                            <span className="text-[9px] tabular-nums text-[var(--accent)]">
+                              {detail.scale}×
+                            </span>
+                          ) : null}
+                        </div>
                         <InlineStepper
                           label={`Set ${s.setNumber} weight`}
                           value={edit.weight}
@@ -702,14 +1029,88 @@ export function SessionRunner({
                   min={0}
                   emptyAs={defaultReps(ex)}
                 />
-                <button
-                  type="button"
-                  disabled={pending}
-                  onClick={() => logSet(ex.workoutExerciseId)}
-                  className="ml-auto h-9 rounded-lg bg-[var(--accent)] px-3 text-sm font-medium text-[var(--on-accent)] disabled:opacity-60"
-                >
-                  Add set
-                </button>
+                <div className="ml-auto flex items-center gap-1.5">
+                  <button
+                    type="button"
+                    disabled={pending}
+                    onClick={() => {
+                      if (isPickingSuperset) {
+                        setSupersetAnchorId(null);
+                      } else {
+                        setSupersetAnchorId(ex.workoutExerciseId);
+                        if (!supersetCatalogId && catalog[0]) setSupersetCatalogId(catalog[0].id);
+                      }
+                    }}
+                    className="h-9 rounded-lg border border-[var(--line)] px-2.5 text-xs font-medium text-[var(--ink-muted)] hover:border-[var(--accent)] hover:text-[var(--ink)] disabled:opacity-60"
+                  >
+                    + Superset
+                  </button>
+                  <button
+                    type="button"
+                    disabled={pending}
+                    onClick={() => logSet(ex.workoutExerciseId)}
+                    className="h-9 rounded-lg bg-[var(--accent)] px-3 text-sm font-medium text-[var(--on-accent)] disabled:opacity-60"
+                  >
+                    Add set
+                  </button>
+                </div>
+              </div>
+            ) : null}
+
+            {active && isPickingSuperset ? (
+              <div className="surface-quiet space-y-3 p-3">
+                <div className="flex items-center justify-between gap-2">
+                  <p className="text-xs font-medium uppercase tracking-wide text-[var(--accent)]">
+                    Superset with {ex.exerciseName}
+                  </p>
+                  <button
+                    type="button"
+                    onClick={() => setSupersetAnchorId(null)}
+                    className="text-xs text-[var(--ink-muted)] hover:text-[var(--ink)]"
+                  >
+                    Cancel
+                  </button>
+                </div>
+                <div className="flex flex-col gap-2 sm:flex-row sm:items-center">
+                  <select
+                    value={supersetCatalogId}
+                    onChange={(e) => setSupersetCatalogId(e.target.value)}
+                    aria-label="Choose superset exercise"
+                    className="h-9 flex-1 rounded-lg border border-[var(--line)] bg-[var(--control)] px-2.5 text-sm text-[var(--ink)]"
+                  >
+                    {catalog.map((c) => (
+                      <option key={c.id} value={c.id}>
+                        {c.name}
+                      </option>
+                    ))}
+                  </select>
+                  <button
+                    type="button"
+                    disabled={pending || !supersetCatalogId}
+                    onClick={() => addExercise(supersetCatalogId, ex.workoutExerciseId)}
+                    className="btn-primary !min-h-0 h-9 px-3 text-xs disabled:opacity-60"
+                  >
+                    Add &amp; pair
+                  </button>
+                </div>
+                {pairableExisting.length > 0 ? (
+                  <div className="space-y-1.5 border-t border-[var(--line)]/60 pt-2">
+                    <p className="text-[11px] text-[var(--ink-muted)]">Or pair with a move already in this workout:</p>
+                    <div className="flex flex-wrap gap-1.5">
+                      {pairableExisting.map((other) => (
+                        <button
+                          key={other.workoutExerciseId}
+                          type="button"
+                          disabled={pending}
+                          onClick={() => pairExistingSuperset(ex.workoutExerciseId, other.workoutExerciseId)}
+                          className="h-8 rounded-lg border border-[var(--line)] px-2.5 text-xs text-[var(--ink)] hover:border-[var(--accent)] disabled:opacity-50"
+                        >
+                          {other.exerciseName}
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+                ) : null}
               </div>
             ) : null}
           </section>
@@ -744,6 +1145,43 @@ export function SessionRunner({
         </div>
       ) : null}
 
+      {nextSuggestions ? (
+        <div className="surface space-y-2 p-3.5">
+          <div className="flex items-center justify-between gap-2">
+            <p className="text-sm font-medium text-[var(--ink)]">Suggested next movements</p>
+            <button
+              type="button"
+              onClick={() => setNextSuggestions(null)}
+              className="text-xs text-[var(--ink-muted)] hover:text-[var(--ink)]"
+            >
+              Dismiss
+            </button>
+          </div>
+          {nextSuggestions.length === 0 ? (
+            <p className="text-xs text-[var(--ink-muted)]">No extra movement suggestions right now.</p>
+          ) : (
+            <ul className="divide-y divide-[var(--line)]">
+              {nextSuggestions.map((s) => (
+                <li key={s.exerciseId} className="flex items-center justify-between gap-3 py-2">
+                  <div className="min-w-0">
+                    <p className="text-sm font-medium text-[var(--ink)]">{s.exerciseName}</p>
+                    <p className="text-xs text-[var(--ink-muted)]">{s.reason}</p>
+                  </div>
+                  <button
+                    type="button"
+                    disabled={pending}
+                    onClick={() => addExercise(s.exerciseId)}
+                    className="h-8 shrink-0 rounded-lg border border-[var(--line)] px-3 text-xs font-medium text-[var(--ink)] hover:border-[var(--accent)] disabled:opacity-60"
+                  >
+                    Add
+                  </button>
+                </li>
+              ))}
+            </ul>
+          )}
+        </div>
+      ) : null}
+
       {active ? (
         <div className="flex flex-col gap-2 sm:flex-row sm:items-center">
           <select
@@ -757,14 +1195,24 @@ export function SessionRunner({
               </option>
             ))}
           </select>
-          <button
-            type="button"
-            disabled={pending || !addExerciseId}
-            onClick={() => addExercise(addExerciseId)}
-            className="btn-secondary !min-h-0 disabled:opacity-60"
-          >
-            Add move
-          </button>
+          <div className="flex gap-2">
+            <button
+              type="button"
+              disabled={pending || !addExerciseId}
+              onClick={() => addExercise(addExerciseId)}
+              className="btn-secondary !min-h-0 flex-1 sm:flex-none disabled:opacity-60"
+            >
+              Add move
+            </button>
+            <button
+              type="button"
+              disabled={pending || loadingNext}
+              onClick={() => void fetchNextMovementSuggestions()}
+              className="btn-secondary !min-h-0 flex-1 sm:flex-none disabled:opacity-60"
+            >
+              {loadingNext ? "Thinking…" : "Suggest next"}
+            </button>
+          </div>
         </div>
       ) : null}
 

@@ -122,6 +122,7 @@ export default async function SessionPage({ params }: { params: Promise<{ id: st
             variantId,
             variantName,
             variants,
+            supersetGroupId: ex.supersetGroupId,
             defaultSets: ex.defaultSets,
             targetRepsMin: ex.targetRepsMin,
             targetRepsMax: ex.targetRepsMax,

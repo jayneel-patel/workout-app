@@ -65,6 +65,17 @@ export function EditTemplateForm({
     );
   }
 
+  function moveRow(index: number, delta: -1 | 1) {
+    setRows((prev) => {
+      const nextIndex = index + delta;
+      if (nextIndex < 0 || nextIndex >= prev.length) return prev;
+      const copy = [...prev];
+      const [item] = copy.splice(index, 1);
+      copy.splice(nextIndex, 0, item!);
+      return copy;
+    });
+  }
+
   function submit(e: React.FormEvent) {
     e.preventDefault();
     setError(null);
@@ -180,15 +191,37 @@ export function EditTemplateForm({
                   className="block w-20 rounded-md border border-[var(--line)] bg-[var(--bg-elevated)] px-3 py-2 text-[var(--ink)]"
                 />
               </label>
-              {rows.length > 1 ? (
-                <button
-                  type="button"
-                  onClick={() => setRows((prev) => prev.filter((r) => r.key !== row.key))}
-                  className="text-xs text-[var(--ink-muted)]"
-                >
-                  Remove
-                </button>
-              ) : null}
+              <div className="flex items-center gap-1.5">
+                {rows.length > 1 ? (
+                  <>
+                    <button
+                      type="button"
+                      disabled={idx === 0}
+                      onClick={() => moveRow(idx, -1)}
+                      aria-label={`Move exercise ${idx + 1} up`}
+                      className="h-9 rounded-md border border-[var(--line)] px-2 text-xs text-[var(--ink-muted)] hover:text-[var(--ink)] disabled:opacity-40"
+                    >
+                      ↑
+                    </button>
+                    <button
+                      type="button"
+                      disabled={idx === rows.length - 1}
+                      onClick={() => moveRow(idx, 1)}
+                      aria-label={`Move exercise ${idx + 1} down`}
+                      className="h-9 rounded-md border border-[var(--line)] px-2 text-xs text-[var(--ink-muted)] hover:text-[var(--ink)] disabled:opacity-40"
+                    >
+                      ↓
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setRows((prev) => prev.filter((r) => r.key !== row.key))}
+                      className="h-9 px-2 text-xs text-[var(--ink-muted)] hover:text-[var(--danger)]"
+                    >
+                      Remove
+                    </button>
+                  </>
+                ) : null}
+              </div>
             </div>
           );
         })}

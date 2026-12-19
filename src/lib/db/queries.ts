@@ -149,6 +149,7 @@ export interface WorkoutDetail {
     label: string;
     exerciseName: string;
     variantName: string | null;
+    supersetGroupId: string | null;
     sets: {
       setNumber: number;
       segmentIndex: number;
@@ -354,9 +355,10 @@ export async function getWorkoutDetail(
     original_label: string;
     canonical_name: string;
     variant_name: string | null;
+    superset_group_id: string | null;
   }>(
     `SELECT we.id::text, we.exercise_order, we.original_label, e.canonical_name,
-            v.name AS variant_name
+            v.name AS variant_name, we.superset_group_id::text
      FROM workout_exercises we
      JOIN exercises e ON e.id = we.exercise_id
      LEFT JOIN exercise_variants v ON v.id = we.variant_id
@@ -404,6 +406,7 @@ export async function getWorkoutDetail(
       label: ex.original_label,
       exerciseName: ex.canonical_name,
       variantName: ex.variant_name,
+      supersetGroupId: ex.superset_group_id,
       sets: sets.map((s) => ({
         setNumber: s.set_number,
         segmentIndex: s.segment_index,

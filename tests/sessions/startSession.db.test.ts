@@ -15,7 +15,13 @@ import {
   updateSessionTitle,
 } from "../../src/lib/sessions/startSession";
 import { deleteSessionSet, logSessionSet } from "../../src/lib/sessions/logSet";
-import { skipWorkoutExercise } from "../../src/lib/sessions/sessionExercises";
+import {
+  addWorkoutExercise,
+  reorderWorkoutExercises,
+  skipWorkoutExercise,
+  updateWorkoutExerciseSuperset,
+} from "../../src/lib/sessions/sessionExercises";
+import { suggestNextMovements } from "../../src/lib/sessions/nextMovement";
 
 loadProjectEnv();
 
@@ -330,6 +336,95 @@ describe.skipIf(!dbUrl)("startSessionFromTemplate (any day)", () => {
         [started.workoutId],
       );
       expect(rows[0]).toEqual({ title_raw: "Chest + Arms", status: "modified" });
+    } finally {
+      await client.query("ROLLBACK");
+    }
+  });
+
+  it("pairs supersets, reorders movements, and suggests next movements", async () => {
+    if (!client || !dbReady) return;
+    await client.query("BEGIN");
+    try {
+      const { rows: exCRows } = await client.query<{ id: string }>(
+        `INSERT INTO exercises (user_id, canonical_name, primary_muscle_group, equipment_type, category, source)
+         VALUES ($1::uuid, 'Test Movement C', 'triceps', 'cable', 'isolation', 'user')
+         RETURNING id::text`,
+        [userId],
+      );
+      const exerciseC = exCRows[0]!.id;
+
+      const started = await startSessionFromTemplate(asPool(), userId, {
+        templateId,
+        performedOn: "2030-08-03",
+        status: "in_progress",
+      });
+      const [first, second] = started.exercises;
+
+      // Add C as a superset paired right after first (A)
+      const added = await addWorkoutExercise(asPool(), userId, started.workoutId, {
+        exerciseId: exerciseC,
+        supersetWithWorkoutExerciseId: first!.workoutExerciseId,
+      });
+      expect(added.ok).toBe(true);
+      if (!added.ok) return;
+      expect(added.supersetGroupId).toBeTruthy();
+
+      const { rows: afterAdd } = await client.query<{
+        id: string;
+        exercise_order: number;
+        superset_group_id: string | null;
+      }>(
+        `SELECT id::text, exercise_order, superset_group_id::text
+         FROM workout_exercises WHERE workout_id = $1::uuid ORDER BY exercise_order`,
+        [started.workoutId],
+      );
+      // Order should now be [first, added(C), second]
+      expect(afterAdd.map((r) => r.id)).toEqual([
+        first!.workoutExerciseId,
+        added.workoutExerciseId,
+        second!.workoutExerciseId,
+      ]);
+      expect(afterAdd[0]!.superset_group_id).toBe(added.supersetGroupId);
+      expect(afterAdd[1]!.superset_group_id).toBe(added.supersetGroupId);
+      expect(afterAdd[2]!.superset_group_id).toBeNull();
+
+      // Reorder to [second, first, added]
+      const reordered = await reorderWorkoutExercises(asPool(), userId, started.workoutId, [
+        second!.workoutExerciseId,
+        first!.workoutExerciseId,
+        added.workoutExerciseId,
+      ]);
+      expect(reordered.ok).toBe(true);
+      const { rows: afterReorder } = await client.query<{ id: string }>(
+        `SELECT id::text FROM workout_exercises
+         WHERE workout_id = $1::uuid ORDER BY exercise_order`,
+        [started.workoutId],
+      );
+      expect(afterReorder.map((r) => r.id)).toEqual([
+        second!.workoutExerciseId,
+        first!.workoutExerciseId,
+        added.workoutExerciseId,
+      ]);
+
+      // Unlink added -> cleans up orphan group on first too
+      const unlinked = await updateWorkoutExerciseSuperset(
+        asPool(),
+        userId,
+        started.workoutId,
+        added.workoutExerciseId,
+        { pairWithWorkoutExerciseId: null },
+      );
+      expect(unlinked.ok).toBe(true);
+      const { rows: afterUnlink } = await client.query<{ superset_group_id: string | null }>(
+        `SELECT superset_group_id::text FROM workout_exercises WHERE workout_id = $1::uuid`,
+        [started.workoutId],
+      );
+      expect(afterUnlink.every((r) => r.superset_group_id === null)).toBe(true);
+
+      // Suggest next movement excludes all 3 exercises already in this session
+      const next = await suggestNextMovements(asPool(), userId, started.workoutId);
+      const inSession = new Set([exerciseA, exerciseB, exerciseC]);
+      expect(next.every((s) => !inSession.has(s.exerciseId))).toBe(true);
     } finally {
       await client.query("ROLLBACK");
     }

@@ -73,32 +73,46 @@ export default async function WorkoutDetailPage({ params }: { params: Promise<{ 
         <OpenInTrainButton workoutId={w.id} />
       </div>
 
-      <div className="space-y-6">
-        {w.exercises.map((ex) => (
-          <section
-            key={ex.id}
-            className="space-y-2 rounded-xl border border-[var(--line)] bg-[var(--bg-elevated)] px-4 py-4"
-          >
-            <h2 className="font-[family-name:var(--font-sora)] text-lg font-semibold text-[var(--ink)]">
-              {ex.exerciseName}
-              {ex.variantName && ex.variantName !== "Default" ? (
-                <span className="font-normal text-[var(--ink-muted)]"> · {ex.variantName}</span>
+      <div className="space-y-4">
+        {w.exercises.map((ex, idx) => {
+          const prevGroup = idx > 0 ? w.exercises[idx - 1]!.supersetGroupId : null;
+          const nextGroup = idx < w.exercises.length - 1 ? w.exercises[idx + 1]!.supersetGroupId : null;
+          const inSuperset =
+            !!ex.supersetGroupId && (ex.supersetGroupId === prevGroup || ex.supersetGroupId === nextGroup);
+          const isSupersetStart = inSuperset && ex.supersetGroupId !== prevGroup;
+          return (
+            <section
+              key={ex.id}
+              className={`space-y-2 rounded-xl border border-[var(--line)] bg-[var(--bg-elevated)] px-4 py-4 ${
+                inSuperset ? "border-l-[3px] border-l-[var(--accent)]" : ""
+              }`}
+            >
+              {isSupersetStart ? (
+                <p className="text-[10px] font-semibold uppercase tracking-[0.14em] text-[var(--accent)]">
+                  Superset
+                </p>
               ) : null}
-            </h2>
-            {ex.label && ex.label !== ex.exerciseName ? (
-              <p className="text-xs text-[var(--ink-muted)]">As written: {ex.label}</p>
-            ) : null}
-            <ul className="space-y-1.5 text-sm text-[var(--ink)]">
-              {ex.sets
-                .filter((s) => s.segmentIndex === 1)
-                .map((s) => (
-                  <li key={`${s.setNumber}-${s.segmentIndex}`} className="tabular-nums">
-                    {displaySetText(s.rawSetText)}
-                  </li>
-                ))}
-            </ul>
-          </section>
-        ))}
+              <h2 className="font-[family-name:var(--font-sora)] text-lg font-semibold text-[var(--ink)]">
+                {ex.exerciseName}
+                {ex.variantName && ex.variantName !== "Default" ? (
+                  <span className="font-normal text-[var(--ink-muted)]"> · {ex.variantName}</span>
+                ) : null}
+              </h2>
+              {ex.label && ex.label !== ex.exerciseName ? (
+                <p className="text-xs text-[var(--ink-muted)]">As written: {ex.label}</p>
+              ) : null}
+              <ul className="space-y-1.5 text-sm text-[var(--ink)]">
+                {ex.sets
+                  .filter((s) => s.segmentIndex === 1)
+                  .map((s) => (
+                    <li key={`${s.setNumber}-${s.segmentIndex}`} className="tabular-nums">
+                      {displaySetText(s.rawSetText)}
+                    </li>
+                  ))}
+              </ul>
+            </section>
+          );
+        })}
       </div>
     </div>
   );
