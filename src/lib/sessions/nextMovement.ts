@@ -1,5 +1,5 @@
 import type pg from "pg";
-import { muscleGroupsFromTitle, type MuscleGroup } from "../catalog/muscleGroups";
+import { muscleGroupsFromTitle } from "../catalog/muscleGroups";
 
 export interface NextMovementSuggestion {
   exerciseId: string;
@@ -10,6 +10,21 @@ export interface NextMovementSuggestion {
 
 function prettyMuscle(m: string): string {
   return m.replace(/_/g, " ");
+}
+
+function parseMuscleArray(raw: unknown): string[] {
+  if (Array.isArray(raw)) {
+    return raw.filter((x): x is string => typeof x === "string" && x.length > 0);
+  }
+  if (typeof raw === "string") {
+    const trimmed = raw.trim().replace(/^\{|\}$/g, "");
+    if (!trimmed) return [];
+    return trimmed
+      .split(",")
+      .map((s) => s.trim().replace(/^"|"$/g, ""))
+      .filter(Boolean);
+  }
+  return [];
 }
 
 /**
@@ -26,9 +41,9 @@ export async function suggestNextMovements(
 ): Promise<NextMovementSuggestion[]> {
   const { rows: head } = await client.query<{
     title_raw: string | null;
-    title_muscle_groups: MuscleGroup[] | null;
+    title_muscle_groups: string[] | string | null;
   }>(
-    `SELECT title_raw, title_muscle_groups
+    `SELECT title_raw, title_muscle_groups::text[] AS title_muscle_groups
      FROM workouts
      WHERE id = $1::uuid AND user_id = $2::uuid`,
     [workoutId, userId],
@@ -57,9 +72,10 @@ export async function suggestNextMovements(
   const activeIds = activeRows.map((r) => r.exercise_id);
   const lastActive = activeRows[activeRows.length - 1] ?? null;
 
-  const titleMuscles =
-    head[0].title_muscle_groups && head[0].title_muscle_groups.length > 0
-      ? head[0].title_muscle_groups
+  const storedTitleMuscles = parseMuscleArray(head[0].title_muscle_groups);
+  const titleMuscles: string[] =
+    storedTitleMuscles.length > 0
+      ? storedTitleMuscles
       : muscleGroupsFromTitle(head[0].title_raw);
 
   const doneMuscleCounts = new Map<string, number>();

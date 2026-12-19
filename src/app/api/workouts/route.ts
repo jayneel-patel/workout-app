@@ -5,6 +5,7 @@ import {
   createManualWorkout,
   type CreateManualWorkoutInput,
 } from "@/lib/workouts/createWorkout";
+import { invalidateUserHistoryCache } from "@/lib/sessions/historyCache";
 
 /** POST /api/workouts — create a manual workout with catalog variants. */
 export async function POST(req: Request) {
@@ -19,6 +20,7 @@ export async function POST(req: Request) {
     const result = await withTransaction((client) =>
       createManualWorkout(client, LOCAL_SEED_USER_ID, body),
     );
+    invalidateUserHistoryCache(LOCAL_SEED_USER_ID);
     return NextResponse.json(result, { status: 201 });
   } catch (e) {
     const message = e instanceof Error ? e.message : "Create failed";

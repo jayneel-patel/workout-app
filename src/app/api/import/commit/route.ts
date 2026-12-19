@@ -5,6 +5,7 @@ import { withTransaction } from "@/lib/db/client";
 import { loadProjectEnv } from "@/lib/db/env";
 import { LOCAL_SEED_USER_ID } from "@/lib/db/seed";
 import { commitNotesFile } from "@/lib/import/commitNotes";
+import { invalidateUserHistoryCache } from "@/lib/sessions/historyCache";
 
 loadProjectEnv();
 
@@ -40,6 +41,7 @@ export async function POST(req: Request) {
       return { gyms, variants };
     });
 
+    invalidateUserHistoryCache(userId);
     return NextResponse.json({ ok: true, result, catalog });
   } catch (err) {
     const message = err instanceof Error ? err.message : String(err);

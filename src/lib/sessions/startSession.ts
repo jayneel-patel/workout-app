@@ -8,6 +8,7 @@ import {
   inferMusclesFromExercises,
   resolveSessionTitleStyle,
 } from "./naming";
+import { invalidateUserHistoryCache } from "./historyCache";
 import { suggestFirstSet } from "./suggestions";
 
 export type SessionLaunchStatus = "in_progress" | "planned";
@@ -539,6 +540,7 @@ export async function updateSessionTitle(
      RETURNING title_raw`,
     [workoutId, userId, title, muscles],
   );
+  if (rows[0]) invalidateUserHistoryCache(userId);
   return rows[0] ? { title: rows[0].title_raw } : null;
 }
 
@@ -592,7 +594,11 @@ export async function completeSession(
        AND status IN ('in_progress', 'planned')`,
     [workoutId, userId, resolved],
   );
-  return (rowCount ?? 0) > 0 ? resolved : null;
+  if ((rowCount ?? 0) > 0) {
+    invalidateUserHistoryCache(userId);
+    return resolved;
+  }
+  return null;
 }
 
 export async function skipSession(
@@ -637,6 +643,9 @@ export async function getActiveSession(
     sets: {
       id: string;
       setNumber: number;
+      segmentIndex: number;
+      dropSegment: number | null;
+      segmentKind: string;
       weight: number | null;
       reps: number | null;
       weightUnit: string;
@@ -696,24 +705,53 @@ export async function getActiveSession(
     [workoutId, head.template_id],
   );
 
-  const exercises = [];
-  for (const b of blocks) {
-    const { rows: sets } = await client.query<{
+  // Load all sets (including drop segments) in ONE query instead of N+1 per exercise.
+  const blockIds = blocks.map((b) => b.id);
+  const setsByBlock = new Map<
+    string,
+    {
       id: string;
       set_number: number;
+      segment_index: number;
+      drop_segment: number | null;
+      segment_kind: string;
+      weight_logged: string | null;
+      reps: string | null;
+      weight_unit: string;
+      weight_kind: string;
+    }[]
+  >();
+  if (blockIds.length > 0) {
+    const { rows: allSets } = await client.query<{
+      workout_exercise_id: string;
+      id: string;
+      set_number: number;
+      segment_index: number;
+      drop_segment: number | null;
+      segment_kind: string;
       weight_logged: string | null;
       reps: string | null;
       weight_unit: string;
       weight_kind: string;
     }>(
-      `SELECT id::text, set_number, weight_logged::text, reps::text,
+      `SELECT workout_exercise_id::text, id::text, set_number, segment_index,
+              drop_segment, segment_kind::text, weight_logged::text, reps::text,
               weight_unit::text, weight_kind::text
        FROM workout_sets
-       WHERE workout_exercise_id = $1::uuid AND segment_index = 1
-       ORDER BY set_number`,
-      [b.id],
+       WHERE workout_exercise_id = ANY($1::uuid[])
+       ORDER BY set_number, segment_index`,
+      [blockIds],
     );
+    for (const s of allSets) {
+      const list = setsByBlock.get(s.workout_exercise_id) ?? [];
+      list.push(s);
+      setsByBlock.set(s.workout_exercise_id, list);
+    }
+  }
 
+  const exercises = [];
+  for (const b of blocks) {
+    const sets = setsByBlock.get(b.id) ?? [];
     const suggestion = await suggestFirstSet(client, userId, {
       exerciseId: b.exercise_id,
       variantId: b.variant_id,
@@ -735,6 +773,9 @@ export async function getActiveSession(
       sets: sets.map((s) => ({
         id: s.id,
         setNumber: s.set_number,
+        segmentIndex: s.segment_index,
+        dropSegment: s.drop_segment,
+        segmentKind: s.segment_kind,
         weight: s.weight_logged != null ? Number(s.weight_logged) : null,
         reps: s.reps != null ? Number(s.reps) : null,
         weightUnit: s.weight_unit,

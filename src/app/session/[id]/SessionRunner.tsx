@@ -8,11 +8,19 @@ import {
 } from "@/lib/sessions/adaptSets";
 import { SKIP_REASONS } from "@/lib/sessions/skipReasons";
 import { computeWeightedReps } from "@/lib/sessions/weightedReps";
+import {
+  defaultDropWeight,
+  scaleRepsForWeightChange,
+  weightStepFor,
+} from "@/lib/sessions/weightScaling";
 import { InlineStepper } from "./Stepper";
 
 type SetRow = {
   id: string;
   setNumber: number;
+  segmentIndex: number;
+  dropSegment: number | null;
+  segmentKind: string;
   weight: number | null;
   reps: number | null;
   weightUnit: string;
@@ -28,13 +36,13 @@ type ExerciseBlock = {
   variantId: string | null;
   variantName: string | null;
   variants: VariantOpt[];
-  supersetGroupId: string | null;
   defaultSets: number | null;
   targetRepsMin: number | null;
   targetRepsMax: number | null;
   suggestionLabel: string;
   suggestionWeight: number | null;
   suggestionReps: number | null;
+  recentWeights: number[];
   sets: SetRow[];
 };
 
@@ -48,7 +56,14 @@ function draftFromSuggestion(
   lighterDay: boolean,
   logged: SetRow[],
 ): { weight: string; reps: string; reason: string } {
-  const openingWeight = applyLighterDayToOpening(ex.suggestionWeight, lighterDay && logged.length === 0);
+  const mainSets = logged.filter((s) => s.segmentKind === "main" || s.segmentIndex === 1);
+  const openingWeight = applyLighterDayToOpening(
+    ex.suggestionWeight,
+    lighterDay && mainSets.length === 0,
+    0.85,
+    undefined,
+    ex.recentWeights,
+  );
 
   const next = suggestNextSet({
     openingWeight: ex.suggestionWeight,
@@ -56,14 +71,16 @@ function draftFromSuggestion(
     targetRepsMin: ex.targetRepsMin,
     targetRepsMax: ex.targetRepsMax,
     lighterDay,
+    recentWeights: ex.recentWeights,
     logged: logged.map((s) => ({
       weight: s.weight,
       reps: s.reps,
       setNumber: s.setNumber,
+      segmentKind: s.segmentKind,
     })),
   });
 
-  if (logged.length === 0) {
+  if (mainSets.length === 0) {
     return {
       weight: openingWeight != null ? String(openingWeight) : "",
       reps: ex.suggestionReps != null ? String(ex.suggestionReps) : "",
@@ -84,8 +101,13 @@ function blockFromAddResponse(data: {
   exerciseName: string;
   variantId: string | null;
   variantName: string | null;
-  supersetGroupId?: string | null;
-  suggestion: { label: string; weight: number | null; reps: number | null };
+  variants?: VariantOpt[];
+  suggestion: {
+    label: string;
+    weight: number | null;
+    reps: number | null;
+    recentWeights?: number[];
+  };
 }): ExerciseBlock {
   return {
     workoutExerciseId: data.workoutExerciseId,
@@ -93,14 +115,14 @@ function blockFromAddResponse(data: {
     exerciseName: data.exerciseName,
     variantId: data.variantId,
     variantName: data.variantName,
-    variants: [],
-    supersetGroupId: data.supersetGroupId ?? null,
+    variants: data.variants ?? [],
     defaultSets: null,
     targetRepsMin: null,
     targetRepsMax: null,
     suggestionLabel: data.suggestion.label,
     suggestionWeight: data.suggestion.weight,
     suggestionReps: data.suggestion.reps,
+    recentWeights: data.suggestion.recentWeights ?? [],
     sets: [],
   };
 }
@@ -127,6 +149,19 @@ function parseOptionalNumber(raw: string): number | null {
   if (!t) return null;
   const n = Number(t);
   return Number.isFinite(n) ? n : null;
+}
+
+/** Reference anchor (weight × reps) used to inversely scale reps when the user tweaks weight. */
+function scalingAnchorFor(ex: ExerciseBlock): { weight: number | null; reps: number | null } {
+  const mainSets = ex.sets.filter((s) => s.segmentKind === "main" || s.segmentIndex === 1);
+  const lastMain = mainSets[mainSets.length - 1];
+  if (lastMain && lastMain.weight != null && lastMain.reps != null) {
+    return { weight: lastMain.weight, reps: lastMain.reps };
+  }
+  if (ex.suggestionWeight != null && ex.suggestionReps != null) {
+    return { weight: ex.suggestionWeight, reps: ex.suggestionReps };
+  }
+  return { weight: null, reps: null };
 }
 
 export function SessionRunner({
@@ -166,18 +201,22 @@ export function SessionRunner({
   const [substitutes, setSubstitutes] = useState<Substitute[] | null>(null);
   const [addExerciseId, setAddExerciseId] = useState(catalog[0]?.id ?? "");
 
-  // Superset inline picker state
-  const [supersetAnchorId, setSupersetAnchorId] = useState<string | null>(null);
-  const [supersetCatalogId, setSupersetCatalogId] = useState(catalog[0]?.id ?? "");
+  // Inline dropset composer (per movement, attaches to latest set of that movement)
+  const [dropTargetId, setDropTargetId] = useState<string | null>(null);
+  const [dropDraft, setDropDraft] = useState<EditPair>({ weight: "", reps: "" });
 
   // "Suggest next movement" state
   const [nextSuggestions, setNextSuggestions] = useState<NextMovement[] | null>(null);
   const [loadingNext, setLoadingNext] = useState(false);
 
-  // Touch + mouse drag-to-reorder state
+  // Touch + mouse drag-to-reorder state (iOS Safari-safe with non-passive touchmove)
+  const [reorderMode, setReorderMode] = useState(false);
   const [draggingId, setDraggingId] = useState<string | null>(null);
+  const [dragOffsetY, setDragOffsetY] = useState(0);
   const draggingIdRef = useRef<string | null>(null);
+  const dragOriginYRef = useRef(0);
   const dragChangedRef = useRef(false);
+  const dragCleanupRef = useRef<(() => void) | null>(null);
   const exercisesRef = useRef(exercises);
   const sectionRefs = useRef<Map<string, HTMLElement>>(new Map());
 
@@ -191,19 +230,9 @@ export function SessionRunner({
   useEffect(() => {
     return () => {
       for (const t of Object.values(saveTimers.current)) clearTimeout(t);
+      dragCleanupRef.current?.();
     };
   }, []);
-
-  // Count how many exercises belong to each superset group so lone ids never render as supersets
-  const supersetGroupCounts = useMemo(() => {
-    const counts = new Map<string, number>();
-    for (const ex of exercises) {
-      if (ex.supersetGroupId) {
-        counts.set(ex.supersetGroupId, (counts.get(ex.supersetGroupId) ?? 0) + 1);
-      }
-    }
-    return counts;
-  }, [exercises]);
 
   function refreshDrafts(nextLighter: boolean, current: ExerciseBlock[]) {
     const nextDrafts: Record<string, EditPair> = {};
@@ -217,27 +246,8 @@ export function SessionRunner({
     setReasons(nextReasons);
   }
 
-  function adoptExercise(block: ExerciseBlock, supersetAnchor?: string | null) {
-    setExercises((prev) => {
-      if (!supersetAnchor || !block.supersetGroupId) {
-        return [...prev, block];
-      }
-      const groupId = block.supersetGroupId;
-      const tagged = prev.map((ex) =>
-        ex.workoutExerciseId === supersetAnchor ? { ...ex, supersetGroupId: groupId } : ex,
-      );
-      let insertAfterIdx = tagged.findIndex((ex) => ex.workoutExerciseId === supersetAnchor);
-      if (insertAfterIdx < 0) return [...tagged, block];
-      for (let i = insertAfterIdx + 1; i < tagged.length; i++) {
-        if (tagged[i]!.supersetGroupId === groupId) insertAfterIdx = i;
-        else break;
-      }
-      return [
-        ...tagged.slice(0, insertAfterIdx + 1),
-        block,
-        ...tagged.slice(insertAfterIdx + 1),
-      ];
-    });
+  function adoptExercise(block: ExerciseBlock) {
+    setExercises((prev) => [...prev, block]);
     const d = draftFromSuggestion(block, lighterDay, []);
     setDrafts((prev) => ({
       ...prev,
@@ -248,10 +258,12 @@ export function SessionRunner({
 
   const hint = useMemo(
     () =>
-      lighterDay
-        ? "Lighter day on — new-set suggestions are scaled down."
-        : "Tap weight or reps to adjust. Drag ⋮⋮ to reorder.",
-    [lighterDay],
+      reorderMode
+        ? "Drag ⋮⋮ or tap arrows to rearrange, then tap Done."
+        : lighterDay
+          ? "Lighter day on — new-set suggestions are scaled down."
+          : "Tap weight or reps to adjust. Drag ⋮⋮ or tap Reorder.",
+    [lighterDay, reorderMode],
   );
 
   function toggleLighterDay() {
@@ -265,13 +277,67 @@ export function SessionRunner({
     });
   }
 
-  function bumpDraft(workoutExerciseId: string, field: "weight" | "reps", value: string) {
-    setDrafts((prev) => ({
-      ...prev,
-      [workoutExerciseId]: {
-        ...(prev[workoutExerciseId] ?? { weight: "", reps: "" }),
-        [field]: value,
-      },
+  /** Update the New-set draft; when weight changes, inversely auto-adjust reps from anchor. */
+  function bumpDraft(ex: ExerciseBlock, field: "weight" | "reps", value: string) {
+    setDrafts((prev) => {
+      const cur = prev[ex.workoutExerciseId] ?? { weight: "", reps: "" };
+      if (field === "reps") {
+        return { ...prev, [ex.workoutExerciseId]: { ...cur, reps: value } };
+      }
+      const nextWeight = parseOptionalNumber(value);
+      const anchor = scalingAnchorFor(ex);
+      const scaledReps = scaleRepsForWeightChange({
+        anchorWeight: anchor.weight,
+        anchorReps: anchor.reps,
+        nextWeight,
+      });
+      return {
+        ...prev,
+        [ex.workoutExerciseId]: {
+          weight: value,
+          reps: scaledReps != null ? String(scaledReps) : cur.reps,
+        },
+      };
+    });
+  }
+
+  function openDropComposer(ex: ExerciseBlock) {
+    const lastSeg = ex.sets[ex.sets.length - 1];
+    if (!lastSeg) return;
+    const lastEdit = setEdits[lastSeg.id];
+    const anchorW = lastEdit ? parseOptionalNumber(lastEdit.weight) : lastSeg.weight;
+    const anchorR = lastEdit ? parseOptionalNumber(lastEdit.reps) : lastSeg.reps;
+    const dropW = defaultDropWeight(anchorW, ex.recentWeights);
+    const dropR = scaleRepsForWeightChange({
+      anchorWeight: anchorW,
+      anchorReps: anchorR,
+      nextWeight: dropW,
+    });
+    setDropTargetId(ex.workoutExerciseId);
+    setDropDraft({
+      weight: dropW != null ? String(dropW) : "",
+      reps: dropR != null ? String(dropR) : anchorR != null ? String(anchorR) : "",
+    });
+  }
+
+  function bumpDropDraft(ex: ExerciseBlock, field: "weight" | "reps", value: string) {
+    if (field === "reps") {
+      setDropDraft((prev) => ({ ...prev, reps: value }));
+      return;
+    }
+    const lastSeg = ex.sets[ex.sets.length - 1];
+    const lastEdit = lastSeg ? setEdits[lastSeg.id] : undefined;
+    const anchorW = lastEdit ? parseOptionalNumber(lastEdit.weight) : lastSeg?.weight ?? null;
+    const anchorR = lastEdit ? parseOptionalNumber(lastEdit.reps) : lastSeg?.reps ?? null;
+    const nextWeight = parseOptionalNumber(value);
+    const scaled = scaleRepsForWeightChange({
+      anchorWeight: anchorW,
+      anchorReps: anchorR,
+      nextWeight,
+    });
+    setDropDraft((prev) => ({
+      weight: value,
+      reps: scaled != null ? String(scaled) : prev.reps,
     }));
   }
 
@@ -311,14 +377,32 @@ export function SessionRunner({
         setError(data.error ?? "Couldn’t update set");
         return;
       }
-      setExercises((prev) =>
-        prev.map((ex) => ({
-          ...ex,
-          sets: ex.sets.map((s) =>
-            s.id !== setId ? s : { ...s, weight: data.weight, reps: data.reps },
-          ),
-        })),
-      );
+      setExercises((prev) => {
+        let affectedId: string | null = null;
+        const updated = prev.map((ex) => {
+          if (!ex.sets.some((s) => s.id === setId)) return ex;
+          affectedId = ex.workoutExerciseId;
+          return {
+            ...ex,
+            sets: ex.sets.map((s) =>
+              s.id !== setId ? s : { ...s, weight: data.weight, reps: data.reps },
+            ),
+          };
+        });
+        // Auto-reflect updated set into the next-set dynamic weight/rep suggestion
+        if (affectedId) {
+          const block = updated.find((e) => e.workoutExerciseId === affectedId);
+          if (block) {
+            const adapted = draftFromSuggestion(block, lighterDay, block.sets);
+            setDrafts((d) => ({
+              ...d,
+              [affectedId!]: { weight: adapted.weight, reps: adapted.reps },
+            }));
+            setReasons((r) => ({ ...r, [affectedId!]: adapted.reason }));
+          }
+        }
+        return updated;
+      });
       setSetStatus((s) => ({ ...s, [setId]: "saved" }));
       window.setTimeout(() => {
         setSetStatus((s) => {
@@ -333,8 +417,9 @@ export function SessionRunner({
     }
   }
 
-  function logSet(workoutExerciseId: string) {
-    const draft = drafts[workoutExerciseId] ?? { weight: "", reps: "" };
+  function logSet(workoutExerciseId: string, opts?: { isDrop?: boolean }) {
+    const isDrop = !!opts?.isDrop;
+    const source = isDrop ? dropDraft : (drafts[workoutExerciseId] ?? { weight: "", reps: "" });
     setError(null);
     startTransition(async () => {
       const res = await fetch(`/api/sessions/${workoutId}/sets`, {
@@ -342,8 +427,9 @@ export function SessionRunner({
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
           workoutExerciseId,
-          weight: draft.weight === "" ? null : Number(draft.weight),
-          reps: draft.reps === "" ? null : Number(draft.reps),
+          weight: source.weight === "" ? null : Number(source.weight),
+          reps: source.reps === "" ? null : Number(source.reps),
+          isDrop,
         }),
       });
       const data = await res.json();
@@ -355,6 +441,9 @@ export function SessionRunner({
       const newSet: SetRow = {
         id: data.setId,
         setNumber: data.setNumber,
+        segmentIndex: data.segmentIndex ?? 1,
+        dropSegment: data.dropSegment ?? null,
+        segmentKind: data.segmentKind ?? (isDrop ? "drop" : "main"),
         weight: data.weight,
         reps: data.reps,
         weightUnit: "lb",
@@ -362,19 +451,25 @@ export function SessionRunner({
       };
 
       setExercises((prev) => {
-        const updated = prev.map((ex) =>
-          ex.workoutExerciseId !== workoutExerciseId ? ex : { ...ex, sets: [...ex.sets, newSet] },
-        );
-        const block = updated.find((e) => e.workoutExerciseId === workoutExerciseId)!;
-        const adapted = draftFromSuggestion(block, lighterDay, block.sets);
-        if (adapted.reason.toLowerCase().includes("lighter day detected")) {
-          setLighterDay(true);
+        const updated = prev.map((ex) => {
+          if (ex.workoutExerciseId !== workoutExerciseId) return ex;
+          const nextSets = [...ex.sets, newSet].sort(
+            (a, b) => a.setNumber - b.setNumber || a.segmentIndex - b.segmentIndex,
+          );
+          return { ...ex, sets: nextSets };
+        });
+        if (!isDrop) {
+          const block = updated.find((e) => e.workoutExerciseId === workoutExerciseId)!;
+          const adapted = draftFromSuggestion(block, lighterDay, block.sets);
+          if (adapted.reason.toLowerCase().includes("lighter day detected")) {
+            setLighterDay(true);
+          }
+          setDrafts((d) => ({
+            ...d,
+            [workoutExerciseId]: { weight: adapted.weight, reps: adapted.reps },
+          }));
+          setReasons((r) => ({ ...r, [workoutExerciseId]: adapted.reason }));
         }
-        setDrafts((d) => ({
-          ...d,
-          [workoutExerciseId]: { weight: adapted.weight, reps: adapted.reps },
-        }));
-        setReasons((r) => ({ ...r, [workoutExerciseId]: adapted.reason }));
         return updated;
       });
       setSetEdits((prev) => ({
@@ -384,7 +479,7 @@ export function SessionRunner({
           reps: newSet.reps != null ? String(newSet.reps) : "",
         },
       }));
-      router.refresh();
+      if (isDrop) setDropTargetId(null);
     });
   }
 
@@ -401,131 +496,31 @@ export function SessionRunner({
         setError(data.error ?? "Couldn’t remove that move");
         return;
       }
-      setExercises((prev) => {
-        const removed = prev.find((ex) => ex.workoutExerciseId === workoutExerciseId);
-        const remaining = prev.filter((ex) => ex.workoutExerciseId !== workoutExerciseId);
-        if (!removed?.supersetGroupId) return remaining;
-        const leftInGroup = remaining.filter((ex) => ex.supersetGroupId === removed.supersetGroupId);
-        if (leftInGroup.length <= 1) {
-          return remaining.map((ex) =>
-            ex.supersetGroupId === removed.supersetGroupId
-              ? { ...ex, supersetGroupId: null }
-              : ex,
-          );
-        }
-        return remaining;
-      });
+      setExercises((prev) => prev.filter((ex) => ex.workoutExerciseId !== workoutExerciseId));
       setSkipTarget(null);
+      if (dropTargetId === workoutExerciseId) setDropTargetId(null);
       setSubstitutes(data.substitutes ?? []);
-      router.refresh();
     });
   }
 
-  function addExercise(exerciseId: string, supersetWithWorkoutExerciseId?: string | null) {
+  function addExercise(exerciseId: string) {
     setError(null);
     startTransition(async () => {
       const res = await fetch(`/api/sessions/${workoutId}/exercises`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          exerciseId,
-          supersetWithWorkoutExerciseId: supersetWithWorkoutExerciseId ?? null,
-        }),
+        body: JSON.stringify({ exerciseId }),
       });
       const data = await res.json();
       if (!res.ok) {
         setError(data.error ?? "Couldn’t add that move");
         return;
       }
-      let variants: VariantOpt[] = [];
-      try {
-        const vr = await fetch(`/api/exercises/${data.exerciseId}/variants`);
-        if (vr.ok) {
-          const vdata = await vr.json();
-          variants = vdata.variants ?? [];
-        }
-      } catch {
-        /* optional */
-      }
-      adoptExercise({ ...blockFromAddResponse(data), variants }, supersetWithWorkoutExerciseId);
+      adoptExercise(blockFromAddResponse(data));
       setSubstitutes(null);
-      setSupersetAnchorId(null);
       setNextSuggestions((prev) =>
         prev ? prev.filter((s) => s.exerciseId !== exerciseId) : prev,
       );
-      router.refresh();
-    });
-  }
-
-  function pairExistingSuperset(anchorId: string, targetWorkoutExerciseId: string) {
-    setError(null);
-    startTransition(async () => {
-      const res = await fetch(
-        `/api/sessions/${workoutId}/exercises/${targetWorkoutExerciseId}/superset`,
-        {
-          method: "PATCH",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ pairWithWorkoutExerciseId: anchorId }),
-        },
-      );
-      const data = await res.json().catch(() => ({}));
-      if (!res.ok) {
-        setError(data.error ?? "Couldn’t pair superset");
-        return;
-      }
-      const groupId: string | null = data.supersetGroupId ?? null;
-      const orderedIds: string[] = Array.isArray(data.orderedIds) ? data.orderedIds : [];
-      setExercises((prev) => {
-        const byId = new Map(
-          prev.map((ex) => {
-            if (
-              ex.workoutExerciseId === anchorId ||
-              ex.workoutExerciseId === targetWorkoutExerciseId
-            ) {
-              return [ex.workoutExerciseId, { ...ex, supersetGroupId: groupId }] as const;
-            }
-            return [ex.workoutExerciseId, ex] as const;
-          }),
-        );
-        if (orderedIds.length === prev.length) {
-          return orderedIds.map((id) => byId.get(id)!).filter(Boolean);
-        }
-        return [...byId.values()];
-      });
-      setSupersetAnchorId(null);
-      router.refresh();
-    });
-  }
-
-  function unlinkSuperset(workoutExerciseId: string) {
-    setError(null);
-    startTransition(async () => {
-      const res = await fetch(`/api/sessions/${workoutId}/exercises/${workoutExerciseId}/superset`, {
-        method: "PATCH",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ pairWithWorkoutExerciseId: null }),
-      });
-      const data = await res.json().catch(() => ({}));
-      if (!res.ok) {
-        setError(data.error ?? "Couldn’t unlink superset");
-        return;
-      }
-      setExercises((prev) => {
-        const target = prev.find((ex) => ex.workoutExerciseId === workoutExerciseId);
-        const oldGroup = target?.supersetGroupId ?? null;
-        const cleared = prev.map((ex) =>
-          ex.workoutExerciseId === workoutExerciseId ? { ...ex, supersetGroupId: null } : ex,
-        );
-        if (!oldGroup) return cleared;
-        const left = cleared.filter((ex) => ex.supersetGroupId === oldGroup);
-        if (left.length <= 1) {
-          return cleared.map((ex) =>
-            ex.supersetGroupId === oldGroup ? { ...ex, supersetGroupId: null } : ex,
-          );
-        }
-        return cleared;
-      });
-      router.refresh();
     });
   }
 
@@ -539,59 +534,120 @@ export function SessionRunner({
       if (!res.ok) {
         const data = await res.json().catch(() => ({}));
         setError(data.error ?? "Couldn’t save exercise order");
-      } else {
-        router.refresh();
       }
     } catch {
       setError("Couldn’t save exercise order");
     }
   }
 
-  function handleDragStart(e: React.PointerEvent<HTMLButtonElement>, id: string) {
+  function moveExerciseStep(id: string, delta: -1 | 1) {
     if (!active || pending) return;
-    e.preventDefault();
-    e.currentTarget.setPointerCapture(e.pointerId);
-    draggingIdRef.current = id;
-    dragChangedRef.current = false;
-    setDraggingId(id);
+    const current = exercisesRef.current;
+    const idx = current.findIndex((ex) => ex.workoutExerciseId === id);
+    const nextIdx = idx + delta;
+    if (idx < 0 || nextIdx < 0 || nextIdx >= current.length) return;
+    const reordered = [...current];
+    const [moved] = reordered.splice(idx, 1);
+    reordered.splice(nextIdx, 0, moved!);
+    exercisesRef.current = reordered;
+    setExercises(reordered);
+    void persistOrder(reordered.map((ex) => ex.workoutExerciseId));
   }
 
-  function handleDragMove(e: React.PointerEvent<HTMLButtonElement>) {
+  function updateDragPosition(clientY: number) {
     const activeDrag = draggingIdRef.current;
     if (!activeDrag) return;
-    const pointerY = e.clientY;
+
+    // Gentle edge auto-scroll when dragging near top/bottom of viewport
+    if (clientY < 72) {
+      window.scrollBy(0, -10);
+    } else if (clientY > window.innerHeight - 72) {
+      window.scrollBy(0, 10);
+    }
+
     const current = exercisesRef.current;
     const fromIdx = current.findIndex((ex) => ex.workoutExerciseId === activeDrag);
     if (fromIdx < 0) return;
 
-    for (let i = 0; i < current.length; i++) {
-      if (i === fromIdx) continue;
-      const el = sectionRefs.current.get(current[i]!.workoutExerciseId);
-      if (!el) continue;
-      const rect = el.getBoundingClientRect();
-      const mid = rect.top + rect.height / 2;
-      if ((i < fromIdx && pointerY < mid) || (i > fromIdx && pointerY > mid)) {
-        const reordered = [...current];
-        const [moved] = reordered.splice(fromIdx, 1);
-        reordered.splice(i, 0, moved!);
-        exercisesRef.current = reordered;
-        dragChangedRef.current = true;
-        setExercises(reordered);
-        break;
+    const delta = clientY - dragOriginYRef.current;
+    setDragOffsetY(delta);
+
+    // Only check immediate neighbor in the direction of movement to avoid height-mismatch bounce
+    const neighborIdx = delta < 0 ? fromIdx - 1 : delta > 0 ? fromIdx + 1 : -1;
+    if (neighborIdx >= 0 && neighborIdx < current.length) {
+      const neighborEl = sectionRefs.current.get(current[neighborIdx]!.workoutExerciseId);
+      if (neighborEl) {
+        const rect = neighborEl.getBoundingClientRect();
+        const mid = rect.top + rect.height / 2;
+        const crossed =
+          (neighborIdx < fromIdx && clientY < mid) ||
+          (neighborIdx > fromIdx && clientY > mid);
+        if (crossed) {
+          const reordered = [...current];
+          const [moved] = reordered.splice(fromIdx, 1);
+          reordered.splice(neighborIdx, 0, moved!);
+          exercisesRef.current = reordered;
+          dragChangedRef.current = true;
+          // Shift origin by the swapped slot height so the floating row stays glued under the finger
+          const shift = neighborIdx < fromIdx ? -rect.height : rect.height;
+          dragOriginYRef.current += shift;
+          setDragOffsetY(clientY - dragOriginYRef.current);
+          setExercises(reordered);
+        }
       }
     }
   }
 
-  function handleDragEnd(e: React.PointerEvent<HTMLButtonElement>) {
+  function finishDrag() {
+    dragCleanupRef.current?.();
+    dragCleanupRef.current = null;
     if (!draggingIdRef.current) return;
-    if (e.currentTarget.hasPointerCapture(e.pointerId)) {
-      e.currentTarget.releasePointerCapture(e.pointerId);
-    }
     draggingIdRef.current = null;
     setDraggingId(null);
+    setDragOffsetY(0);
     if (dragChangedRef.current) {
       dragChangedRef.current = false;
       void persistOrder(exercisesRef.current.map((ex) => ex.workoutExerciseId));
+    }
+  }
+
+  function beginDrag(id: string, startY: number, mode: "touch" | "mouse") {
+    if (!active || pending) return;
+    dragCleanupRef.current?.();
+    draggingIdRef.current = id;
+    dragOriginYRef.current = startY;
+    dragChangedRef.current = false;
+    setDraggingId(id);
+    setDragOffsetY(0);
+
+    if (mode === "touch") {
+      const onTouchMove = (ev: TouchEvent) => {
+        if (ev.touches.length === 0) return;
+        // Non-passive preventDefault stops iOS Safari from scrolling the page mid-drag
+        ev.preventDefault();
+        updateDragPosition(ev.touches[0]!.clientY);
+      };
+      const onTouchEnd = () => finishDrag();
+      window.addEventListener("touchmove", onTouchMove, { passive: false });
+      window.addEventListener("touchend", onTouchEnd);
+      window.addEventListener("touchcancel", onTouchEnd);
+      dragCleanupRef.current = () => {
+        window.removeEventListener("touchmove", onTouchMove);
+        window.removeEventListener("touchend", onTouchEnd);
+        window.removeEventListener("touchcancel", onTouchEnd);
+      };
+    } else {
+      const onMouseMove = (ev: MouseEvent) => {
+        ev.preventDefault();
+        updateDragPosition(ev.clientY);
+      };
+      const onMouseUp = () => finishDrag();
+      window.addEventListener("mousemove", onMouseMove);
+      window.addEventListener("mouseup", onMouseUp);
+      dragCleanupRef.current = () => {
+        window.removeEventListener("mousemove", onMouseMove);
+        window.removeEventListener("mouseup", onMouseUp);
+      };
     }
   }
 
@@ -626,29 +682,42 @@ export function SessionRunner({
         setError(data.error ?? "Couldn’t update setup");
         return;
       }
-      setExercises((prev) =>
-        prev.map((ex) =>
-          ex.workoutExerciseId !== workoutExerciseId
-            ? ex
-            : {
-                ...ex,
-                variantId: data.variantId,
-                variantName: data.variantName,
-              },
-        ),
-      );
-      router.refresh();
+      setExercises((prev) => {
+        const updated = prev.map((ex) => {
+          if (ex.workoutExerciseId !== workoutExerciseId) return ex;
+          const nextBlock: ExerciseBlock = {
+            ...ex,
+            variantId: data.variantId,
+            variantName: data.variantName,
+            suggestionLabel: data.suggestion?.label ?? ex.suggestionLabel,
+            suggestionWeight:
+              data.suggestion !== undefined ? data.suggestion.weight : ex.suggestionWeight,
+            suggestionReps:
+              data.suggestion !== undefined ? data.suggestion.reps : ex.suggestionReps,
+            recentWeights: data.suggestion?.recentWeights ?? ex.recentWeights,
+          };
+          // Immediately reflect the new setup's cached weight/rep baseline
+          const adapted = draftFromSuggestion(nextBlock, lighterDay, nextBlock.sets);
+          setDrafts((d) => ({
+            ...d,
+            [workoutExerciseId]: { weight: adapted.weight, reps: adapted.reps },
+          }));
+          setReasons((r) => ({ ...r, [workoutExerciseId]: adapted.reason }));
+          return nextBlock;
+        });
+        return updated;
+      });
     });
   }
 
-  function deleteSet(workoutExerciseId: string, setId: string) {
-    if (saveTimers.current[setId]) {
-      clearTimeout(saveTimers.current[setId]);
-      delete saveTimers.current[setId];
+  function deleteSet(workoutExerciseId: string, target: SetRow) {
+    if (saveTimers.current[target.id]) {
+      clearTimeout(saveTimers.current[target.id]);
+      delete saveTimers.current[target.id];
     }
     setError(null);
     startTransition(async () => {
-      const res = await fetch(`/api/sessions/${workoutId}/sets/${setId}`, {
+      const res = await fetch(`/api/sessions/${workoutId}/sets/${target.id}`, {
         method: "DELETE",
       });
       const data = await res.json().catch(() => ({}));
@@ -657,12 +726,31 @@ export function SessionRunner({
         return;
       }
 
+      const isDrop = target.segmentIndex > 1;
       setExercises((prev) => {
         const updated = prev.map((ex) => {
           if (ex.workoutExerciseId !== workoutExerciseId) return ex;
+          if (isDrop) {
+            let dropIdx = 0;
+            const remaining = ex.sets
+              .filter((s) => s.id !== target.id)
+              .map((s) => {
+                if (s.setNumber !== target.setNumber || s.segmentIndex === 1) return s;
+                dropIdx += 1;
+                return {
+                  ...s,
+                  segmentIndex: dropIdx + 1,
+                  dropSegment: s.segmentKind === "drop" ? dropIdx : s.dropSegment,
+                };
+              });
+            return { ...ex, sets: remaining };
+          }
+          // Main set removed -> drop all segments with that setNumber and shift subsequent setNumbers down
           const remaining = ex.sets
-            .filter((s) => s.id !== setId)
-            .map((s, idx) => ({ ...s, setNumber: idx + 1 }));
+            .filter((s) => s.setNumber !== target.setNumber)
+            .map((s) =>
+              s.setNumber > target.setNumber ? { ...s, setNumber: s.setNumber - 1 } : s,
+            );
           return { ...ex, sets: remaining };
         });
         const block = updated.find((e) => e.workoutExerciseId === workoutExerciseId);
@@ -677,14 +765,13 @@ export function SessionRunner({
         return updated;
       });
       setSetEdits((prev) => {
-        const { [setId]: _, ...rest } = prev;
+        const { [target.id]: _, ...rest } = prev;
         return rest;
       });
       setSetStatus((prev) => {
-        const { [setId]: _, ...rest } = prev;
+        const { [target.id]: _, ...rest } = prev;
         return rest;
       });
-      router.refresh();
     });
   }
 
@@ -724,33 +811,112 @@ export function SessionRunner({
     <div className="space-y-6">
       <div className="flex flex-wrap items-center justify-between gap-2">
         <p className="text-sm text-[var(--ink-muted)]">{hint}</p>
-        <button
-          type="button"
-          onClick={toggleLighterDay}
-          className={`inline-flex h-9 items-center rounded-lg px-3 text-sm font-medium transition ${
-            lighterDay
-              ? "bg-[var(--accent)] text-[var(--on-accent)]"
-              : "border border-[var(--line)] text-[var(--ink-muted)] hover:text-[var(--ink)]"
-          }`}
-        >
-          {lighterDay ? "Lighter day on" : "Lighter day"}
-        </button>
+        <div className="flex items-center gap-2">
+          {active && exercises.length > 1 ? (
+            <button
+              type="button"
+              onClick={() => setReorderMode((on) => !on)}
+              className={`inline-flex h-9 items-center rounded-lg px-3 text-sm font-medium transition ${
+                reorderMode
+                  ? "bg-[var(--accent)] text-[var(--on-accent)]"
+                  : "border border-[var(--line)] text-[var(--ink-muted)] hover:text-[var(--ink)]"
+              }`}
+            >
+              {reorderMode ? "Done" : "Reorder"}
+            </button>
+          ) : null}
+          {!reorderMode ? (
+            <button
+              type="button"
+              onClick={toggleLighterDay}
+              className={`inline-flex h-9 items-center rounded-lg px-3 text-sm font-medium transition ${
+                lighterDay
+                  ? "bg-[var(--accent)] text-[var(--on-accent)]"
+                  : "border border-[var(--line)] text-[var(--ink-muted)] hover:text-[var(--ink)]"
+              }`}
+            >
+              {lighterDay ? "Lighter day on" : "Lighter day"}
+            </button>
+          ) : null}
+        </div>
       </div>
 
-      {exercises.map((ex, idx) => {
+      {reorderMode ? (
+        <ul className="space-y-2">
+          {exercises.map((ex, idx) => {
+            const isDragging = draggingId === ex.workoutExerciseId;
+            return (
+              <li
+                key={ex.workoutExerciseId}
+                ref={(el) => {
+                  if (el) sectionRefs.current.set(ex.workoutExerciseId, el);
+                  else sectionRefs.current.delete(ex.workoutExerciseId);
+                }}
+                style={
+                  isDragging
+                    ? { transform: `translate3d(0, ${dragOffsetY}px, 0)` }
+                    : undefined
+                }
+                className={`relative flex items-center gap-2.5 rounded-[var(--radius)] border px-2.5 py-2.5 select-none ${
+                  isDragging
+                    ? "z-20 border-[var(--accent)] bg-[var(--bg-elevated)] shadow-lg ring-1 ring-[var(--accent)]"
+                    : "border-[var(--line)] bg-[var(--bg-elevated)]"
+                }`}
+              >
+                <button
+                  type="button"
+                  aria-label={`Drag ${ex.exerciseName}`}
+                  onTouchStart={(e) => {
+                    if (e.touches[0]) beginDrag(ex.workoutExerciseId, e.touches[0].clientY, "touch");
+                  }}
+                  onMouseDown={(e) => {
+                    if (e.button === 0) beginDrag(ex.workoutExerciseId, e.clientY, "mouse");
+                  }}
+                  className="flex h-11 w-10 shrink-0 touch-none select-none cursor-grab items-center justify-center rounded-lg bg-[var(--control)] text-lg leading-none text-[var(--ink-muted)] active:cursor-grabbing active:text-[var(--accent)]"
+                >
+                  ⋮⋮
+                </button>
+                <div className="min-w-0 flex-1">
+                  <p className="truncate font-[family-name:var(--font-sora)] text-sm font-semibold text-[var(--ink)]">
+                    {ex.exerciseName}
+                  </p>
+                  {ex.variantName ? (
+                    <p className="truncate text-xs text-[var(--ink-muted)]">{ex.variantName}</p>
+                  ) : null}
+                </div>
+                <div className="flex shrink-0 items-center gap-1">
+                  <button
+                    type="button"
+                    disabled={idx === 0 || pending}
+                    aria-label={`Move ${ex.exerciseName} up`}
+                    onClick={() => moveExerciseStep(ex.workoutExerciseId, -1)}
+                    className="flex h-9 w-9 items-center justify-center rounded-lg border border-[var(--line)] text-sm text-[var(--ink)] disabled:opacity-30"
+                  >
+                    ↑
+                  </button>
+                  <button
+                    type="button"
+                    disabled={idx === exercises.length - 1 || pending}
+                    aria-label={`Move ${ex.exerciseName} down`}
+                    onClick={() => moveExerciseStep(ex.workoutExerciseId, 1)}
+                    className="flex h-9 w-9 items-center justify-center rounded-lg border border-[var(--line)] text-sm text-[var(--ink)] disabled:opacity-30"
+                  >
+                    ↓
+                  </button>
+                </div>
+              </li>
+            );
+          })}
+        </ul>
+      ) : exercises.map((ex) => {
         const draft = drafts[ex.workoutExerciseId] ?? { weight: "", reps: "" };
         const reason = reasons[ex.workoutExerciseId] ?? ex.suggestionLabel;
         const isSkipping = skipTarget === ex.workoutExerciseId;
-        const isPickingSuperset = supersetAnchorId === ex.workoutExerciseId;
+        const isAddingDrop = dropTargetId === ex.workoutExerciseId;
         const weightUnit = ex.sets[0] ? unitSuffix(ex.sets[0].weightUnit) : undefined;
-
-        const inSuperset =
-          !!ex.supersetGroupId && (supersetGroupCounts.get(ex.supersetGroupId) ?? 0) >= 2;
-        const prevGroup = idx > 0 ? exercises[idx - 1]!.supersetGroupId : null;
-        const isSupersetStart = inSuperset && ex.supersetGroupId !== prevGroup;
         const isDragging = draggingId === ex.workoutExerciseId;
 
-        // Live weighted reps calculation from current edited set values
+        // Live total + adjusted reps calculation across all logged sets & drop segments
         const liveSets = ex.sets.map((s) => {
           const edit = setEdits[s.id];
           return {
@@ -760,12 +926,17 @@ export function SessionRunner({
         });
         const repSummary = computeWeightedReps(liveSets, ex.suggestionWeight);
 
-        // Other active exercises in this workout available to pair into this superset
-        const pairableExisting = exercises.filter(
-          (other) =>
-            other.workoutExerciseId !== ex.workoutExerciseId &&
-            (!ex.supersetGroupId || other.supersetGroupId !== ex.supersetGroupId),
+        // Dynamic weight step increment based on current active load & movement history
+        const draftWeightNum = parseOptionalNumber(draft.weight);
+        const lastLoggedWeight = liveSets[liveSets.length - 1]?.weight ?? null;
+        const activeLoad = draftWeightNum ?? lastLoggedWeight ?? ex.suggestionWeight;
+        const dynamicStep = weightStepFor(activeLoad, ex.recentWeights);
+        const dropStep = weightStepFor(
+          parseOptionalNumber(dropDraft.weight) ?? lastLoggedWeight ?? ex.suggestionWeight,
+          ex.recentWeights,
         );
+
+        const latestSetNumber = ex.sets.reduce((m, s) => Math.max(m, s.setNumber), 0);
 
         return (
           <section
@@ -774,44 +945,29 @@ export function SessionRunner({
               if (el) sectionRefs.current.set(ex.workoutExerciseId, el);
               else sectionRefs.current.delete(ex.workoutExerciseId);
             }}
-            className={`space-y-2.5 border-t border-[var(--line)] pt-4 transition ${
-              inSuperset
-                ? "border-l-[3px] border-l-[var(--accent)] pl-3"
-                : ""
-            } ${
+            style={
               isDragging
-                ? "rounded-[var(--radius)] bg-[var(--accent-soft)]/25 px-2 pb-3 ring-1 ring-[var(--accent)]"
+                ? { transform: `translate3d(0, ${dragOffsetY}px, 0)` }
+                : undefined
+            }
+            className={`relative space-y-2.5 border-t border-[var(--line)] pt-4 ${
+              isDragging
+                ? "z-20 rounded-[var(--radius)] bg-[var(--bg-elevated)] px-2 pb-3 shadow-lg ring-1 ring-[var(--accent)]"
                 : ""
             }`}
           >
-            {inSuperset ? (
-              <div className="flex items-center justify-between gap-2">
-                <span className="text-[10px] font-semibold uppercase tracking-[0.14em] text-[var(--accent)]">
-                  {isSupersetStart ? "Superset" : "Superset · paired"}
-                </span>
-                {active ? (
-                  <button
-                    type="button"
-                    disabled={pending}
-                    onClick={() => unlinkSuperset(ex.workoutExerciseId)}
-                    className="text-[11px] text-[var(--ink-muted)] hover:text-[var(--ink)] disabled:opacity-50"
-                  >
-                    Unlink
-                  </button>
-                ) : null}
-              </div>
-            ) : null}
-
             <div className="flex flex-wrap items-center gap-2">
               {active && exercises.length > 1 ? (
                 <button
                   type="button"
                   aria-label={`Drag to reorder ${ex.exerciseName}`}
-                  onPointerDown={(e) => handleDragStart(e, ex.workoutExerciseId)}
-                  onPointerMove={handleDragMove}
-                  onPointerUp={handleDragEnd}
-                  onPointerCancel={handleDragEnd}
-                  className="flex h-9 w-7 shrink-0 touch-none select-none cursor-grab items-center justify-center rounded-md text-base leading-none text-[var(--ink-muted)] hover:bg-[var(--bg-elevated)] hover:text-[var(--ink)] active:cursor-grabbing"
+                  onTouchStart={(e) => {
+                    if (e.touches[0]) beginDrag(ex.workoutExerciseId, e.touches[0].clientY, "touch");
+                  }}
+                  onMouseDown={(e) => {
+                    if (e.button === 0) beginDrag(ex.workoutExerciseId, e.clientY, "mouse");
+                  }}
+                  className="flex h-10 w-9 shrink-0 touch-none select-none cursor-grab items-center justify-center rounded-lg text-base leading-none text-[var(--ink-muted)] hover:bg-[var(--bg-elevated)] hover:text-[var(--ink)] active:cursor-grabbing active:text-[var(--accent)]"
                 >
                   ⋮⋮
                 </button>
@@ -856,10 +1012,12 @@ export function SessionRunner({
             {!isSkipping && ex.sets.length > 0 ? (
               <div className="flex flex-wrap items-center gap-2 text-xs tabular-nums">
                 <span className="rounded-md bg-[var(--accent-soft)] px-2 py-0.5 font-medium text-[var(--accent)]">
-                  {repSummary.weightedTotal} weighted reps
+                  {repSummary.rawTotal} total reps
                 </span>
                 {repSummary.weightedTotal !== repSummary.rawTotal ? (
-                  <span className="text-[var(--ink-muted)]">{repSummary.rawTotal} actual</span>
+                  <span className="text-[var(--ink-muted)]">
+                    {repSummary.weightedTotal} adjusted reps
+                  </span>
                 ) : null}
               </div>
             ) : null}
@@ -905,7 +1063,7 @@ export function SessionRunner({
 
             {!isSkipping && ex.sets.length > 0 ? (
               <div className="overflow-hidden rounded-[var(--radius)] border border-[var(--line)] bg-[var(--bg-elevated)]">
-                <div className="grid grid-cols-[2rem_1fr_auto_1fr_2.5rem] items-center gap-1 border-b border-[var(--line)] px-2 py-1.5 text-[10px] font-medium uppercase tracking-wide text-[var(--ink-muted)] sm:grid-cols-[2.5rem_1fr_auto_1fr_3rem] sm:px-3">
+                <div className="grid grid-cols-[2.25rem_1fr_auto_1fr_2.5rem] items-center gap-1 border-b border-[var(--line)] px-2 py-1.5 text-[10px] font-medium uppercase tracking-wide text-[var(--ink-muted)] sm:grid-cols-[2.75rem_1fr_auto_1fr_3rem] sm:px-3">
                   <span>#</span>
                   <span>Weight</span>
                   <span className="text-center">×</span>
@@ -914,19 +1072,27 @@ export function SessionRunner({
                 </div>
                 <ul>
                   {ex.sets.map((s, setIdx) => {
+                    const isDropRow = s.segmentKind === "drop" || s.segmentIndex > 1;
                     const edit = setEdits[s.id] ?? {
                       weight: s.weight != null ? String(s.weight) : "",
                       reps: s.reps != null ? String(s.reps) : "",
                     };
+                    const rowWeightNum = parseOptionalNumber(edit.weight) ?? s.weight;
+                    const rowStep = weightStepFor(rowWeightNum ?? activeLoad, ex.recentWeights);
                     const st = setStatus[s.id];
                     const detail = repSummary.perSet[setIdx];
+
                     if (!active) {
                       return (
                         <li
                           key={s.id}
-                          className="grid grid-cols-[2rem_1fr] gap-2 border-t border-[var(--line)] px-2 py-2 text-sm tabular-nums text-[var(--ink)] first:border-t-0 sm:px-3"
+                          className={`grid grid-cols-[2.25rem_1fr] gap-2 border-t border-[var(--line)] px-2 py-2 text-sm tabular-nums text-[var(--ink)] first:border-t-0 sm:px-3 ${
+                            isDropRow ? "bg-[var(--accent-soft)]/15" : ""
+                          }`}
                         >
-                          <span className="text-[var(--ink-muted)]">{s.setNumber}</span>
+                          <span className={isDropRow ? "text-xs text-[var(--accent)]" : "text-[var(--ink-muted)]"}>
+                            {isDropRow ? "↳" : s.setNumber}
+                          </span>
                           <span>
                             {s.weight != null
                               ? `${s.weight}${unitSuffix(s.weightUnit) ?? ""}`
@@ -939,21 +1105,29 @@ export function SessionRunner({
                     return (
                       <li
                         key={s.id}
-                        className="grid grid-cols-[2rem_1fr_auto_1fr_2.5rem] items-center gap-1 border-t border-[var(--line)] px-2 py-1.5 first:border-t-0 sm:grid-cols-[2.5rem_1fr_auto_1fr_3rem] sm:px-3"
+                        className={`grid grid-cols-[2.25rem_1fr_auto_1fr_2.5rem] items-center gap-1 border-t border-[var(--line)] px-2 py-1.5 first:border-t-0 sm:grid-cols-[2.75rem_1fr_auto_1fr_3rem] sm:px-3 ${
+                          isDropRow ? "bg-[var(--accent-soft)]/15" : ""
+                        }`}
                       >
                         <div className="flex flex-col leading-tight">
-                          <span className="text-sm tabular-nums text-[var(--ink-muted)]">{s.setNumber}</span>
+                          {isDropRow ? (
+                            <span className="text-[11px] font-medium text-[var(--accent)]">↳ drop</span>
+                          ) : (
+                            <span className="text-sm tabular-nums text-[var(--ink-muted)]">
+                              {s.setNumber}
+                            </span>
+                          )}
                           {detail && detail.scale !== 1 ? (
-                            <span className="text-[9px] tabular-nums text-[var(--accent)]">
+                            <span className="text-[9px] tabular-nums text-[var(--ink-muted)]">
                               {detail.scale}×
                             </span>
                           ) : null}
                         </div>
                         <InlineStepper
-                          label={`Set ${s.setNumber} weight`}
+                          label={isDropRow ? `Set ${s.setNumber} drop weight` : `Set ${s.setNumber} weight`}
                           value={edit.weight}
                           onChange={(v) => bumpSetEdit(s.id, "weight", v)}
-                          step={2.5}
+                          step={rowStep}
                           min={0}
                           emptyAs={0}
                           wide
@@ -961,7 +1135,7 @@ export function SessionRunner({
                         />
                         <span className="px-0.5 text-sm text-[var(--ink-muted)]">×</span>
                         <InlineStepper
-                          label={`Set ${s.setNumber} reps`}
+                          label={isDropRow ? `Set ${s.setNumber} drop reps` : `Set ${s.setNumber} reps`}
                           value={edit.reps}
                           onChange={(v) => bumpSetEdit(s.id, "reps", v)}
                           step={1}
@@ -986,8 +1160,12 @@ export function SessionRunner({
                             <button
                               type="button"
                               disabled={pending}
-                              aria-label={`Remove set ${s.setNumber}`}
-                              onClick={() => deleteSet(ex.workoutExerciseId, s.id)}
+                              aria-label={
+                                isDropRow
+                                  ? `Remove drop on set ${s.setNumber}`
+                                  : `Remove set ${s.setNumber}`
+                              }
+                              onClick={() => deleteSet(ex.workoutExerciseId, s)}
                               className="flex h-8 w-8 items-center justify-center rounded-lg text-sm text-[var(--ink-muted)] hover:text-[var(--danger)] disabled:opacity-50"
                             >
                               ×
@@ -1005,6 +1183,51 @@ export function SessionRunner({
               <p className="text-sm text-[var(--ink-muted)]">No sets yet.</p>
             ) : null}
 
+            {active && !isSkipping && isAddingDrop ? (
+              <div className="flex flex-wrap items-center gap-2 rounded-[var(--radius)] border border-[var(--accent)]/60 bg-[var(--accent-soft)]/20 px-2 py-2 sm:px-3">
+                <span className="text-xs font-semibold uppercase tracking-wide text-[var(--accent)]">
+                  Drop · #{latestSetNumber}
+                </span>
+                <InlineStepper
+                  label="Drop set weight"
+                  value={dropDraft.weight}
+                  onChange={(v) => bumpDropDraft(ex, "weight", v)}
+                  step={dropStep}
+                  min={0}
+                  emptyAs={0}
+                  wide
+                  unit={weightUnit}
+                />
+                <span className="text-sm text-[var(--ink-muted)]">×</span>
+                <InlineStepper
+                  label="Drop set reps"
+                  value={dropDraft.reps}
+                  onChange={(v) => bumpDropDraft(ex, "reps", v)}
+                  step={1}
+                  min={0}
+                  emptyAs={defaultReps(ex)}
+                />
+                <div className="ml-auto flex items-center gap-1.5">
+                  <button
+                    type="button"
+                    disabled={pending}
+                    onClick={() => setDropTargetId(null)}
+                    className="h-9 px-2 text-xs text-[var(--ink-muted)] hover:text-[var(--ink)]"
+                  >
+                    Cancel
+                  </button>
+                  <button
+                    type="button"
+                    disabled={pending}
+                    onClick={() => logSet(ex.workoutExerciseId, { isDrop: true })}
+                    className="h-9 rounded-lg bg-[var(--accent)] px-3 text-xs font-medium text-[var(--on-accent)] disabled:opacity-60"
+                  >
+                    Save drop
+                  </button>
+                </div>
+              </div>
+            ) : null}
+
             {active && !isSkipping ? (
               <div className="flex flex-wrap items-center gap-2 rounded-[var(--radius)] border border-dashed border-[var(--line)] bg-[color-mix(in_srgb,var(--bg-elevated)_70%,transparent)] px-2 py-2 sm:px-3">
                 <span className="text-xs font-medium uppercase tracking-wide text-[var(--ink-muted)]">
@@ -1013,8 +1236,8 @@ export function SessionRunner({
                 <InlineStepper
                   label="New set weight"
                   value={draft.weight}
-                  onChange={(v) => bumpDraft(ex.workoutExerciseId, "weight", v)}
-                  step={2.5}
+                  onChange={(v) => bumpDraft(ex, "weight", v)}
+                  step={dynamicStep}
                   min={0}
                   emptyAs={0}
                   wide
@@ -1024,27 +1247,25 @@ export function SessionRunner({
                 <InlineStepper
                   label="New set reps"
                   value={draft.reps}
-                  onChange={(v) => bumpDraft(ex.workoutExerciseId, "reps", v)}
+                  onChange={(v) => bumpDraft(ex, "reps", v)}
                   step={1}
                   min={0}
                   emptyAs={defaultReps(ex)}
                 />
                 <div className="ml-auto flex items-center gap-1.5">
-                  <button
-                    type="button"
-                    disabled={pending}
-                    onClick={() => {
-                      if (isPickingSuperset) {
-                        setSupersetAnchorId(null);
-                      } else {
-                        setSupersetAnchorId(ex.workoutExerciseId);
-                        if (!supersetCatalogId && catalog[0]) setSupersetCatalogId(catalog[0].id);
-                      }
-                    }}
-                    className="h-9 rounded-lg border border-[var(--line)] px-2.5 text-xs font-medium text-[var(--ink-muted)] hover:border-[var(--accent)] hover:text-[var(--ink)] disabled:opacity-60"
-                  >
-                    + Superset
-                  </button>
+                  {ex.sets.length > 0 ? (
+                    <button
+                      type="button"
+                      disabled={pending}
+                      onClick={() => {
+                        if (isAddingDrop) setDropTargetId(null);
+                        else openDropComposer(ex);
+                      }}
+                      className="h-9 rounded-lg border border-[var(--line)] px-2.5 text-xs font-medium text-[var(--ink-muted)] hover:border-[var(--accent)] hover:text-[var(--ink)] disabled:opacity-60"
+                    >
+                      + Drop
+                    </button>
+                  ) : null}
                   <button
                     type="button"
                     disabled={pending}
@@ -1054,63 +1275,6 @@ export function SessionRunner({
                     Add set
                   </button>
                 </div>
-              </div>
-            ) : null}
-
-            {active && isPickingSuperset ? (
-              <div className="surface-quiet space-y-3 p-3">
-                <div className="flex items-center justify-between gap-2">
-                  <p className="text-xs font-medium uppercase tracking-wide text-[var(--accent)]">
-                    Superset with {ex.exerciseName}
-                  </p>
-                  <button
-                    type="button"
-                    onClick={() => setSupersetAnchorId(null)}
-                    className="text-xs text-[var(--ink-muted)] hover:text-[var(--ink)]"
-                  >
-                    Cancel
-                  </button>
-                </div>
-                <div className="flex flex-col gap-2 sm:flex-row sm:items-center">
-                  <select
-                    value={supersetCatalogId}
-                    onChange={(e) => setSupersetCatalogId(e.target.value)}
-                    aria-label="Choose superset exercise"
-                    className="h-9 flex-1 rounded-lg border border-[var(--line)] bg-[var(--control)] px-2.5 text-sm text-[var(--ink)]"
-                  >
-                    {catalog.map((c) => (
-                      <option key={c.id} value={c.id}>
-                        {c.name}
-                      </option>
-                    ))}
-                  </select>
-                  <button
-                    type="button"
-                    disabled={pending || !supersetCatalogId}
-                    onClick={() => addExercise(supersetCatalogId, ex.workoutExerciseId)}
-                    className="btn-primary !min-h-0 h-9 px-3 text-xs disabled:opacity-60"
-                  >
-                    Add &amp; pair
-                  </button>
-                </div>
-                {pairableExisting.length > 0 ? (
-                  <div className="space-y-1.5 border-t border-[var(--line)]/60 pt-2">
-                    <p className="text-[11px] text-[var(--ink-muted)]">Or pair with a move already in this workout:</p>
-                    <div className="flex flex-wrap gap-1.5">
-                      {pairableExisting.map((other) => (
-                        <button
-                          key={other.workoutExerciseId}
-                          type="button"
-                          disabled={pending}
-                          onClick={() => pairExistingSuperset(ex.workoutExerciseId, other.workoutExerciseId)}
-                          className="h-8 rounded-lg border border-[var(--line)] px-2.5 text-xs text-[var(--ink)] hover:border-[var(--accent)] disabled:opacity-50"
-                        >
-                          {other.exerciseName}
-                        </button>
-                      ))}
-                    </div>
-                  </div>
-                ) : null}
               </div>
             ) : null}
           </section>

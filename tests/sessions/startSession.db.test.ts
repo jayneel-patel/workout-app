@@ -14,7 +14,7 @@ import {
   startSessionFromTemplate,
   updateSessionTitle,
 } from "../../src/lib/sessions/startSession";
-import { deleteSessionSet, logSessionSet } from "../../src/lib/sessions/logSet";
+import { deleteSessionSet, logSessionSet, updateSessionSet } from "../../src/lib/sessions/logSet";
 import {
   addWorkoutExercise,
   reorderWorkoutExercises,
@@ -421,10 +421,92 @@ describe.skipIf(!dbUrl)("startSessionFromTemplate (any day)", () => {
       );
       expect(afterUnlink.every((r) => r.superset_group_id === null)).toBe(true);
 
+      // Populate title_muscle_groups (pg enum array) to verify suggestNextMovements parses it cleanly
+      await client.query(
+        `UPDATE workouts SET title_muscle_groups = ARRAY['chest','triceps']::muscle_group[]
+         WHERE id = $1::uuid`,
+        [started.workoutId],
+      );
+
       // Suggest next movement excludes all 3 exercises already in this session
       const next = await suggestNextMovements(asPool(), userId, started.workoutId);
       const inSession = new Set([exerciseA, exerciseB, exerciseC]);
       expect(next.every((s) => !inSession.has(s.exerciseId))).toBe(true);
+    } finally {
+      await client.query("ROLLBACK");
+    }
+  });
+
+  it("logs, edits, and deletes dropset segments on the same movement cleanly", async () => {
+    if (!client || !dbReady) return;
+    await client.query("BEGIN");
+    try {
+      const started = await startSessionFromTemplate(asPool(), userId, {
+        templateId,
+        performedOn: "2030-08-04",
+        status: "in_progress",
+      });
+      const weId = started.exercises[0]!.workoutExerciseId;
+
+      const main1 = await logSessionSet(asPool(), userId, {
+        workoutExerciseId: weId,
+        weight: 210,
+        reps: 8,
+      });
+      const drop1 = await logSessionSet(asPool(), userId, {
+        workoutExerciseId: weId,
+        weight: 160,
+        reps: 10,
+        isDrop: true,
+      });
+      const drop2 = await logSessionSet(asPool(), userId, {
+        workoutExerciseId: weId,
+        weight: 120,
+        reps: 12,
+        isDrop: true,
+      });
+
+      expect(drop1.setNumber).toBe(1);
+      expect(drop1.segmentIndex).toBe(2);
+      expect(drop1.dropSegment).toBe(1);
+      expect(drop1.segmentKind).toBe("drop");
+      expect(drop2.segmentIndex).toBe(3);
+      expect(drop2.dropSegment).toBe(2);
+
+      // Edit drop2 inline
+      const edited = await updateSessionSet(asPool(), userId, {
+        setId: drop2.setId,
+        weight: 115,
+        reps: 14,
+      });
+      expect(edited.weight).toBe(115);
+      expect(edited.reps).toBe(14);
+
+      // Delete drop1 -> drop2 stays and renumbers to segment 2 / drop 1; main1 stays untouched
+      await deleteSessionSet(asPool(), userId, drop1.setId);
+      const { rows: afterDropDel } = await client.query<{
+        id: string;
+        set_number: number;
+        segment_index: number;
+        drop_segment: number | null;
+      }>(
+        `SELECT id::text, set_number, segment_index, drop_segment
+         FROM workout_sets WHERE workout_exercise_id = $1::uuid
+         ORDER BY set_number, segment_index`,
+        [weId],
+      );
+      expect(afterDropDel).toEqual([
+        { id: main1.setId, set_number: 1, segment_index: 1, drop_segment: null },
+        { id: drop2.setId, set_number: 1, segment_index: 2, drop_segment: 1 },
+      ]);
+
+      // Deleting main1 removes both main1 and its remaining drop2
+      await deleteSessionSet(asPool(), userId, main1.setId);
+      const { rows: afterMainDel } = await client.query<{ n: string }>(
+        `SELECT count(*)::text AS n FROM workout_sets WHERE workout_exercise_id = $1::uuid`,
+        [weId],
+      );
+      expect(Number(afterMainDel[0]!.n)).toBe(0);
     } finally {
       await client.query("ROLLBACK");
     }

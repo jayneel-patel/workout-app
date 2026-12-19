@@ -74,24 +74,21 @@ export default async function WorkoutDetailPage({ params }: { params: Promise<{ 
       </div>
 
       <div className="space-y-4">
-        {w.exercises.map((ex, idx) => {
-          const prevGroup = idx > 0 ? w.exercises[idx - 1]!.supersetGroupId : null;
-          const nextGroup = idx < w.exercises.length - 1 ? w.exercises[idx + 1]!.supersetGroupId : null;
-          const inSuperset =
-            !!ex.supersetGroupId && (ex.supersetGroupId === prevGroup || ex.supersetGroupId === nextGroup);
-          const isSupersetStart = inSuperset && ex.supersetGroupId !== prevGroup;
+        {w.exercises.map((ex) => {
+          // Group segments by setNumber so drop sets render cleanly inline (e.g. 210 x8 → 160 x10)
+          const bySet = new Map<number, typeof ex.sets>();
+          for (const s of ex.sets) {
+            const list = bySet.get(s.setNumber) ?? [];
+            list.push(s);
+            bySet.set(s.setNumber, list);
+          }
+          const grouped = [...bySet.entries()].sort((a, b) => a[0] - b[0]);
+
           return (
             <section
               key={ex.id}
-              className={`space-y-2 rounded-xl border border-[var(--line)] bg-[var(--bg-elevated)] px-4 py-4 ${
-                inSuperset ? "border-l-[3px] border-l-[var(--accent)]" : ""
-              }`}
+              className="space-y-2 rounded-xl border border-[var(--line)] bg-[var(--bg-elevated)] px-4 py-4"
             >
-              {isSupersetStart ? (
-                <p className="text-[10px] font-semibold uppercase tracking-[0.14em] text-[var(--accent)]">
-                  Superset
-                </p>
-              ) : null}
               <h2 className="font-[family-name:var(--font-sora)] text-lg font-semibold text-[var(--ink)]">
                 {ex.exerciseName}
                 {ex.variantName && ex.variantName !== "Default" ? (
@@ -102,13 +99,11 @@ export default async function WorkoutDetailPage({ params }: { params: Promise<{ 
                 <p className="text-xs text-[var(--ink-muted)]">As written: {ex.label}</p>
               ) : null}
               <ul className="space-y-1.5 text-sm text-[var(--ink)]">
-                {ex.sets
-                  .filter((s) => s.segmentIndex === 1)
-                  .map((s) => (
-                    <li key={`${s.setNumber}-${s.segmentIndex}`} className="tabular-nums">
-                      {displaySetText(s.rawSetText)}
-                    </li>
-                  ))}
+                {grouped.map(([setNum, segs]) => (
+                  <li key={setNum} className="tabular-nums">
+                    {segs.map((s) => displaySetText(s.rawSetText)).join(" → ")}
+                  </li>
+                ))}
               </ul>
             </section>
           );

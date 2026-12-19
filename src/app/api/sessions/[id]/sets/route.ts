@@ -16,6 +16,8 @@ export async function POST(req: Request, ctx: { params: Promise<{ id: string }> 
     weightUnit?: "lb" | "kg" | "stack_index" | "plate_count" | "unresolved";
     weightKind?: "external" | "bodyweight" | "added" | "unknown";
     notes?: string;
+    isDrop?: boolean;
+    setNumber?: number;
   };
   try {
     body = await req.json();
@@ -36,6 +38,8 @@ export async function POST(req: Request, ctx: { params: Promise<{ id: string }> 
         weightUnit: body.weightUnit,
         weightKind: body.weightKind,
         notes: body.notes,
+        isDrop: body.isDrop,
+        setNumber: body.setNumber,
       }),
     );
     return NextResponse.json(result, { status: 201 });

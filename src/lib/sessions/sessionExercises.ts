@@ -134,6 +134,7 @@ export async function addWorkoutExercise(
       variantName: string | null;
       supersetGroupId: string | null;
       order: number;
+      variants: { id: string; name: string }[];
       suggestion: Awaited<ReturnType<typeof suggestFirstSet>>;
     }
   | { ok: false; error: string }
@@ -239,6 +240,13 @@ export async function addWorkoutExercise(
     ],
   );
 
+  const { rows: variantRows } = await client.query<{ id: string; name: string }>(
+    `SELECT id::text, name FROM exercise_variants
+     WHERE user_id = $1::uuid AND exercise_id = $2::uuid
+     ORDER BY lower(name)`,
+    [userId, opts.exerciseId],
+  );
+
   const suggestion = await suggestFirstSet(client, userId, {
     exerciseId: opts.exerciseId,
     variantId,
@@ -254,6 +262,7 @@ export async function addWorkoutExercise(
     variantName,
     supersetGroupId,
     order,
+    variants: variantRows,
     suggestion,
   };
 }
@@ -265,7 +274,12 @@ export async function updateWorkoutExerciseVariant(
   workoutExerciseId: string,
   variantId: string | null,
 ): Promise<
-  | { ok: true; variantId: string | null; variantName: string | null }
+  | {
+      ok: true;
+      variantId: string | null;
+      variantName: string | null;
+      suggestion: Awaited<ReturnType<typeof suggestFirstSet>>;
+    }
   | { ok: false; error: string }
 > {
   const { rows: owned } = await client.query<{
@@ -310,7 +324,13 @@ export async function updateWorkoutExerciseVariant(
     ],
   );
 
-  return { ok: true, variantId, variantName };
+  const suggestion = await suggestFirstSet(client, userId, {
+    exerciseId: row.exercise_id,
+    variantId,
+    exerciseName: row.exercise_name,
+  });
+
+  return { ok: true, variantId, variantName, suggestion };
 }
 
 /** Pair an exercise into a superset with another exercise in the same session, or unlink it. */

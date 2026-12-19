@@ -3,7 +3,6 @@ import { notFound } from "next/navigation";
 import { withClient } from "@/lib/db/client";
 import { LOCAL_SEED_USER_ID } from "@/lib/db/seed";
 import { tryDb } from "@/lib/db/queries";
-import { listVariantsForExercise } from "@/lib/catalog/ensureExercise";
 import { formatDay } from "@/lib/format/date";
 import { matchVariantId } from "@/lib/sessions/matchVariant";
 import { updateWorkoutExerciseVariant } from "@/lib/sessions/sessionExercises";
@@ -20,20 +19,35 @@ export default async function SessionPage({ params }: { params: Promise<{ id: st
     withClient(async (client) => {
       const session = await getActiveSession(client, LOCAL_SEED_USER_ID, id);
       if (!session) return null;
+
+      // Load all variants for this session's exercises in ONE batched query.
+      const exerciseIds = [...new Set(session.exercises.map((ex) => ex.exerciseId))];
       const variantsByExercise: Record<string, { id: string; name: string }[]> = {};
+      if (exerciseIds.length > 0) {
+        const { rows: vRows } = await client.query<{
+          id: string;
+          exercise_id: string;
+          name: string;
+        }>(
+          `SELECT id::text, exercise_id::text, name
+           FROM exercise_variants
+           WHERE user_id = $1::uuid AND exercise_id = ANY($2::uuid[])
+           ORDER BY lower(name)`,
+          [LOCAL_SEED_USER_ID, exerciseIds],
+        );
+        for (const v of vRows) {
+          (variantsByExercise[v.exercise_id] ??= []).push({ id: v.id, name: v.name });
+        }
+      }
+
       const isDraft = session.status === "in_progress" || session.status === "planned";
       for (const ex of session.exercises) {
-        if (!variantsByExercise[ex.exerciseId]) {
-          const rows = await listVariantsForExercise(client, LOCAL_SEED_USER_ID, ex.exerciseId);
-          variantsByExercise[ex.exerciseId] = rows.map((v) => ({ id: v.id, name: v.name }));
-        }
         const variants = variantsByExercise[ex.exerciseId] ?? [];
         const matched = matchVariantId(variants, {
           variantId: ex.variantId,
           variantName: ex.variantName,
           originalLabel: ex.originalLabel,
         });
-        // Persist inferred setup so the dropdown stays correct after refresh.
         if (isDraft && matched && matched !== ex.variantId) {
           const updated = await updateWorkoutExerciseVariant(
             client,
@@ -45,13 +59,15 @@ export default async function SessionPage({ params }: { params: Promise<{ id: st
           if (updated.ok) {
             ex.variantId = updated.variantId;
             ex.variantName = updated.variantName;
+            ex.suggestion = updated.suggestion;
           }
         }
       }
+
       const { rows: catalogRows } = await client.query<{ id: string; name: string; uses: string }>(
         `SELECT e.id::text, e.canonical_name AS name, count(we.id)::text AS uses
          FROM exercises e
-         LEFT JOIN workout_exercises we ON we.exercise_id = e.id
+         LEFT JOIN workout_exercises we ON we.exercise_id = e.id AND we.skipped_at IS NULL
          WHERE e.user_id = $1::uuid AND e.archived_at IS NULL
          GROUP BY e.id
          ORDER BY count(we.id) DESC, lower(e.canonical_name)
@@ -122,13 +138,13 @@ export default async function SessionPage({ params }: { params: Promise<{ id: st
             variantId,
             variantName,
             variants,
-            supersetGroupId: ex.supersetGroupId,
             defaultSets: ex.defaultSets,
             targetRepsMin: ex.targetRepsMin,
             targetRepsMax: ex.targetRepsMax,
             suggestionLabel: ex.suggestion.label,
             suggestionWeight: ex.suggestion.weight,
             suggestionReps: ex.suggestion.reps,
+            recentWeights: ex.suggestion.recentWeights,
             sets: ex.sets,
           };
         })}

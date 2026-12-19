@@ -1,12 +1,14 @@
 /**
  * Adaptive next-set suggestions — designed for logging without scrolling back
- * to last week, including lighter / off days that should cascade through the session.
+ * to last week, including lighter / off days and dynamic load-appropriate increments.
  */
+import { weightStepFor } from "./weightScaling";
 
 export interface LoggedSetSnapshot {
   weight: number | null;
   reps: number | null;
   setNumber: number;
+  segmentKind?: string;
 }
 
 export interface AdaptContext {
@@ -19,8 +21,10 @@ export interface AdaptContext {
   lighterDay: boolean;
   /** Scale applied in lighter mode (default 0.85). */
   lighterScale?: number;
-  /** Preferred load bump when crushing a set (lb/kg). */
+  /** Explicit load bump override; otherwise inferred dynamically from active load + history. */
   increment?: number;
+  /** Recent distinct historical weights for this movement to infer natural step size. */
+  recentWeights?: number[];
   logged: LoggedSetSnapshot[];
 }
 
@@ -39,18 +43,24 @@ function roundLoad(weight: number, increment: number): number {
 
 /**
  * Suggest the next working set from what you just did.
- * - Crush target → small load bump (or keep load, raise reps toward max)
+ * - Uses dynamic load steps (1 at ~15, 2.5-5 at ~45, 5-10 at ~210)
+ * - Crush target → load bump + fewer target reps
  * - Miss target → drop load ~7.5%
- * - Open much lighter than history → flag lighter day and scale forward
+ * - Open modestly lighter than history → flag lighter day and scale forward
+ *   (huge scale jumps like 15 vs 100 are treated as a different machine scale, not fatigue)
  * - Later sets → slight rep fade so you aren't stuck chasing set-1 reps while fatigued
  */
 export function suggestNextSet(ctx: AdaptContext): NextSetSuggestion {
-  const increment = ctx.increment ?? 2.5;
+  // Ignore drop segments when determining the next working set baseline
+  const mainSets = ctx.logged.filter((s) => !s.segmentKind || s.segmentKind === "main");
+  const last = mainSets[mainSets.length - 1];
+  const refWeight = last?.weight ?? ctx.openingWeight;
+  const increment = ctx.increment ?? weightStepFor(refWeight, ctx.recentWeights ?? []);
   const lighterScale = ctx.lighterScale ?? 0.85;
-  const last = ctx.logged[ctx.logged.length - 1];
+
   if (!last) {
     let w = ctx.openingWeight;
-    let r = ctx.openingReps ?? midReps(ctx);
+    const r = ctx.openingReps ?? midReps(ctx);
     if (ctx.lighterDay && w != null) {
       w = roundLoad(w * lighterScale, increment);
       return {
@@ -73,14 +83,16 @@ export function suggestNextSet(ctx: AdaptContext): NextSetSuggestion {
   const opening = ctx.openingWeight;
   let detectLighterDay = ctx.lighterDay;
 
-  // Set 1 much lighter than history → cascade lighter day
+  // Modestly lighter set 1 (55%–92% of history) -> cascade lighter day.
+  // Much smaller (<55%) is likely a different gym/machine numbering scale — adapt to today's load instead.
   if (
     !detectLighterDay &&
     last.setNumber === 1 &&
     last.weight != null &&
     opening != null &&
     opening > 0 &&
-    last.weight <= opening * 0.92
+    last.weight <= opening * 0.92 &&
+    last.weight >= opening * 0.55
   ) {
     detectLighterDay = true;
   }
@@ -102,7 +114,6 @@ export function suggestNextSet(ctx: AdaptContext): NextSetSuggestion {
       reps = targetMin ?? last.reps;
       reason = `Under target — drop load for the next set`;
     } else if (last.setNumber >= 3 && reps != null && reps > 1) {
-      // Fatigue: keep load, shave a rep so the sheet stays honest
       reps = Math.max(targetMin ?? 1, reps - 1);
       reason = "Same load, one fewer rep (fatigue)";
     } else {
@@ -111,7 +122,6 @@ export function suggestNextSet(ctx: AdaptContext): NextSetSuggestion {
   }
 
   if (detectLighterDay && weight != null && last.setNumber === 1 && opening != null) {
-    // After detecting lighter day on set 1, don't double-penalize if they already logged light
     reason =
       weight < (opening ?? weight)
         ? "Lighter day detected — keeping your reduced load"
@@ -120,7 +130,6 @@ export function suggestNextSet(ctx: AdaptContext): NextSetSuggestion {
     weight = roundLoad(weight * lighterScale, increment);
   }
 
-  // Soft variety cue every 4th set suggestion via reason (UI can show)
   if (last.setNumber > 0 && last.setNumber % 4 === 0) {
     reason += " · consider a setup change next session";
   }
@@ -140,8 +149,10 @@ export function applyLighterDayToOpening(
   weight: number | null,
   lighterDay: boolean,
   scale = 0.85,
-  increment = 2.5,
+  increment?: number,
+  recentWeights: number[] = [],
 ): number | null {
   if (!lighterDay || weight == null) return weight;
-  return roundLoad(weight * scale, increment);
+  const step = increment ?? weightStepFor(weight, recentWeights);
+  return roundLoad(weight * scale, step);
 }
