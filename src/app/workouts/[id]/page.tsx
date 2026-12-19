@@ -4,7 +4,12 @@ import { getWorkoutDetail, resolveWorkoutId, tryDb } from "@/lib/db/queries";
 import { LOCAL_SEED_USER_ID } from "@/lib/db/seed";
 import { formatDay } from "@/lib/format/date";
 import { parseWorkoutParam, workoutPath } from "@/lib/workouts/paths";
+import { EditableWorkoutTitle } from "@/components/EditableWorkoutTitle";
 import { OpenInTrainButton } from "./OpenInTrainButton";
+
+function displaySetText(raw: string): string {
+  return raw.replace(/(\d+(?:\.\d+)?)\s*lb\b/gi, "$1");
+}
 
 export const dynamic = "force-dynamic";
 
@@ -55,9 +60,11 @@ export default async function WorkoutDetailPage({ params }: { params: Promise<{ 
         <Link href="/workouts" className="text-sm text-[var(--accent)] hover:underline">
           ← History
         </Link>
-        <h1 className="font-[family-name:var(--font-sora)] text-3xl font-semibold tracking-tight text-[var(--ink)]">
-          {w.titleRaw ?? "Workout"}
-        </h1>
+        <EditableWorkoutTitle
+          workoutId={w.id}
+          initialTitle={w.titleRaw ?? "Workout"}
+          className="font-[family-name:var(--font-sora)] text-3xl font-semibold tracking-tight text-[var(--ink)]"
+        />
         <p className="text-sm text-[var(--ink-muted)]">
           {formatDay(w.performedOn)}
           {w.sessionOrdinal > 1 ? ` · session ${w.sessionOrdinal}` : ""}
@@ -86,7 +93,7 @@ export default async function WorkoutDetailPage({ params }: { params: Promise<{ 
                 .filter((s) => s.segmentIndex === 1)
                 .map((s) => (
                   <li key={`${s.setNumber}-${s.segmentIndex}`} className="tabular-nums">
-                    {s.rawSetText}
+                    {displaySetText(s.rawSetText)}
                   </li>
                 ))}
             </ul>

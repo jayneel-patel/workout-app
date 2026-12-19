@@ -189,7 +189,7 @@ function formatLabel(hit: {
 }): string {
   const w =
     hit.weight != null
-      ? `${hit.weight}${hit.weightUnit === "lb" || hit.weightUnit === "kg" ? hit.weightUnit : ""}`
+      ? `${hit.weight}${hit.weightUnit === "kg" ? "kg" : ""}`
       : "BW";
   const r = hit.reps != null ? `× ${hit.reps}` : "";
   return `${w} ${r}`.trim() + ` · ${hit.performedOn}`;

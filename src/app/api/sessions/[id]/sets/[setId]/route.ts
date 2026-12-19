@@ -1,7 +1,7 @@
 import { NextResponse } from "next/server";
-import { withClient } from "@/lib/db/client";
+import { withClient, withTransaction } from "@/lib/db/client";
 import { LOCAL_SEED_USER_ID } from "@/lib/db/seed";
-import { updateSessionSet } from "@/lib/sessions/logSet";
+import { deleteSessionSet, updateSessionSet } from "@/lib/sessions/logSet";
 
 export const dynamic = "force-dynamic";
 
@@ -35,6 +35,22 @@ export async function PATCH(
     return NextResponse.json(result);
   } catch (err) {
     const message = err instanceof Error ? err.message : "Failed to update set";
+    return NextResponse.json({ error: message }, { status: 400 });
+  }
+}
+
+export async function DELETE(
+  _req: Request,
+  ctx: { params: Promise<{ id: string; setId: string }> },
+) {
+  const { setId } = await ctx.params;
+  try {
+    const result = await withTransaction((client) =>
+      deleteSessionSet(client, LOCAL_SEED_USER_ID, setId),
+    );
+    return NextResponse.json({ ok: true, ...result });
+  } catch (err) {
+    const message = err instanceof Error ? err.message : "Failed to delete set";
     return NextResponse.json({ error: message }, { status: 400 });
   }
 }

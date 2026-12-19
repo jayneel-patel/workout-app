@@ -9,6 +9,7 @@ import { matchVariantId } from "@/lib/sessions/matchVariant";
 import { updateWorkoutExerciseVariant } from "@/lib/sessions/sessionExercises";
 import { getActiveSession } from "@/lib/sessions/startSession";
 import { workoutPath } from "@/lib/workouts/paths";
+import { EditableWorkoutTitle } from "@/components/EditableWorkoutTitle";
 import { SessionRunner } from "./SessionRunner";
 
 export const dynamic = "force-dynamic";
@@ -86,9 +87,10 @@ export default async function SessionPage({ params }: { params: Promise<{ id: st
         <Link href="/session" className="text-sm text-[var(--accent)] hover:underline">
           ← Train
         </Link>
-        <h1 className="page-title text-3xl lg:text-4xl">
-          {session.title ?? session.templateName ?? "Workout"}
-        </h1>
+        <EditableWorkoutTitle
+          workoutId={session.workoutId}
+          initialTitle={session.title ?? session.templateName ?? "Workout"}
+        />
         <p className="text-sm text-[var(--ink-muted)]">
           {formatDay(session.performedOn)} · {statusLabel}
           {session.templateName ? ` · ${session.templateName}` : ""}

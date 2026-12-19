@@ -7,15 +7,21 @@ export const dynamic = "force-dynamic";
 
 export async function POST(req: Request, ctx: { params: Promise<{ id: string }> }) {
   const { id } = await ctx.params;
-  let status: "completed_as_prescribed" | "modified" = "completed_as_prescribed";
+  let status: "completed_as_prescribed" | "modified" | undefined;
   try {
     const body = await req.json().catch(() => ({}));
-    if (body?.status === "modified") status = "modified";
+    if (body?.status === "modified" || body?.status === "completed_as_prescribed") {
+      status = body.status;
+    }
   } catch {
-    /* empty body ok */
+    /* empty body ok — auto-detect */
   }
 
-  const ok = await withClient((client) => completeSession(client, LOCAL_SEED_USER_ID, id, status));
-  if (!ok) return NextResponse.json({ error: "Session not found or not active" }, { status: 404 });
-  return NextResponse.json({ ok: true, status });
+  const resolved = await withClient((client) =>
+    completeSession(client, LOCAL_SEED_USER_ID, id, status),
+  );
+  if (!resolved) {
+    return NextResponse.json({ error: "Session not found or not active" }, { status: 404 });
+  }
+  return NextResponse.json({ ok: true, status: resolved });
 }

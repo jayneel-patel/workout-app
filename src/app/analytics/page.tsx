@@ -49,10 +49,9 @@ export default async function AnalyticsPage({
         <p className="text-sm text-[var(--ink-muted)]">{result.error}</p>
       ) : (
         <>
-          <section className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
+          <section className="grid gap-4 sm:grid-cols-3">
             <Stat label="Range" value={rangeLabel} />
             <Stat label="Sessions" value={result.data.sessionCount.toLocaleString()} />
-            <Stat label="Volume (lb·reps)" value={result.data.totalVolume.toLocaleString()} />
             <Stat label="Plateaus" value={String(result.data.plateaus.length)} />
           </section>
 
@@ -186,7 +185,7 @@ export default async function AnalyticsPage({
                   </div>
                   <span className="tabular-nums text-[var(--ink)]">
                     {r.value}
-                    {r.weightUnit ?? ""}
+                    {r.weightUnit === "kg" ? "kg" : ""}
                     {r.secondaryValue != null && r.kind === "weight" ? ` × ${r.secondaryValue}` : ""}
                   </span>
                 </li>
@@ -217,8 +216,8 @@ export default async function AnalyticsPage({
                     </p>
                     <p className="text-xs text-[var(--ink-muted)]">
                       Last PR {p.lastPrOn} ({p.daysSincePr}d / {p.sessionsSincePr} sessions) · best {p.bestValue}
-                      {p.weightUnit ?? ""} · recent best {p.recentBest}
-                      {p.weightUnit ?? ""}
+                      {p.weightUnit === "kg" ? "kg" : ""} · recent best {p.recentBest}
+                      {p.weightUnit === "kg" ? "kg" : ""}
                     </p>
                   </li>
                 ))}

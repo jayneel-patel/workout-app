@@ -253,7 +253,6 @@ export function SessionSetupForm({
             {catalog.map((c) => (
               <option key={c.id} value={c.id}>
                 {c.name}
-                {c.uses ? ` · ${c.uses}` : ""}
               </option>
             ))}
           </select>

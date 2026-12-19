@@ -9,9 +9,13 @@ import pg from "pg";
 import type { PoolClient } from "pg";
 import { loadProjectEnv } from "../../src/lib/db/env";
 import {
+  completeSession,
   healEmptySessionFromTemplate,
   startSessionFromTemplate,
+  updateSessionTitle,
 } from "../../src/lib/sessions/startSession";
+import { deleteSessionSet, logSessionSet } from "../../src/lib/sessions/logSet";
+import { skipWorkoutExercise } from "../../src/lib/sessions/sessionExercises";
 
 loadProjectEnv();
 
@@ -257,6 +261,75 @@ describe.skipIf(!dbUrl)("startSessionFromTemplate (any day)", () => {
         [workoutId],
       );
       expect(Number(rows[0]!.n)).toBe(2);
+    } finally {
+      await client.query("ROLLBACK");
+    }
+  });
+
+  it("deletes a logged set and renumbers remaining sets cleanly", async () => {
+    if (!client || !dbReady) return;
+    await client.query("BEGIN");
+    try {
+      const started = await startSessionFromTemplate(asPool(), userId, {
+        templateId,
+        performedOn: "2030-08-01",
+        status: "in_progress",
+      });
+      const weId = started.exercises[0]!.workoutExerciseId;
+      const s1 = await logSessionSet(asPool(), userId, { workoutExerciseId: weId, weight: 100, reps: 10 });
+      const s2 = await logSessionSet(asPool(), userId, { workoutExerciseId: weId, weight: 110, reps: 8 });
+      const s3 = await logSessionSet(asPool(), userId, { workoutExerciseId: weId, weight: 120, reps: 6 });
+
+      expect(s1.setNumber).toBe(1);
+      expect(s2.setNumber).toBe(2);
+      expect(s3.setNumber).toBe(3);
+
+      await deleteSessionSet(asPool(), userId, s2.setId);
+
+      const { rows } = await client.query<{ id: string; set_number: number; raw_set_text: string }>(
+        `SELECT id::text, set_number, raw_set_text FROM workout_sets
+         WHERE workout_exercise_id = $1::uuid ORDER BY set_number`,
+        [weId],
+      );
+      expect(rows.map((r) => [r.id, r.set_number])).toEqual([
+        [s1.setId, 1],
+        [s3.setId, 2],
+      ]);
+      // Default lb unit should not append "lb" to raw_set_text
+      expect(rows[0]!.raw_set_text).toBe("100 x10");
+    } finally {
+      await client.query("ROLLBACK");
+    }
+  });
+
+  it("renames a workout and auto-detects modified on publish when a move was removed", async () => {
+    if (!client || !dbReady) return;
+    await client.query("BEGIN");
+    try {
+      const started = await startSessionFromTemplate(asPool(), userId, {
+        templateId,
+        performedOn: "2030-08-02",
+        status: "in_progress",
+      });
+      const renamed = await updateSessionTitle(asPool(), userId, started.workoutId, "Chest + Arms");
+      expect(renamed?.title).toBe("Chest + Arms");
+
+      await skipWorkoutExercise(
+        asPool(),
+        userId,
+        started.workoutId,
+        started.exercises[1]!.workoutExerciseId,
+        "time",
+      );
+
+      const status = await completeSession(asPool(), userId, started.workoutId);
+      expect(status).toBe("modified");
+
+      const { rows } = await client.query<{ title_raw: string; status: string }>(
+        `SELECT title_raw, status::text FROM workouts WHERE id = $1::uuid`,
+        [started.workoutId],
+      );
+      expect(rows[0]).toEqual({ title_raw: "Chest + Arms", status: "modified" });
     } finally {
       await client.query("ROLLBACK");
     }

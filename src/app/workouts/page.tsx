@@ -54,7 +54,8 @@ export default async function WorkoutsPage() {
                     </p>
                   </div>
                   <p className="text-xs tabular-nums text-[var(--ink-muted)]">
-                    {w.exerciseCount} exercises · {w.setCount} sets
+                    {w.exerciseCount} {w.exerciseCount === 1 ? "exercise" : "exercises"} · {w.setCount}{" "}
+                    {w.setCount === 1 ? "set" : "sets"}
                   </p>
                 </Link>
               </li>

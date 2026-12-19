@@ -37,7 +37,7 @@ export async function getSeedUserStats(userId = LOCAL_SEED_USER_ID): Promise<App
        (SELECT count(*)::text FROM workout_sets ws
           JOIN workout_exercises we ON we.id = ws.workout_exercise_id
           JOIN workouts w ON w.id = we.workout_id
-         WHERE w.user_id = $1::uuid) AS sets,
+         WHERE w.user_id = $1::uuid AND we.skipped_at IS NULL) AS sets,
        (SELECT count(*)::text FROM exercises WHERE user_id = $1::uuid) AS exercises,
        (SELECT count(*)::text FROM import_batches
          WHERE user_id = $1::uuid AND status = 'committed') AS batches,
@@ -186,7 +186,7 @@ export async function listRecentWorkouts(
             count(ws.id)::text AS set_count
      FROM workouts w
      LEFT JOIN gyms g ON g.id = w.gym_id
-     LEFT JOIN workout_exercises we ON we.workout_id = w.id
+     LEFT JOIN workout_exercises we ON we.workout_id = w.id AND we.skipped_at IS NULL
      LEFT JOIN workout_sets ws ON ws.workout_exercise_id = we.id
      WHERE w.user_id = $1::uuid
        AND w.status IN (
@@ -361,6 +361,7 @@ export async function getWorkoutDetail(
      JOIN exercises e ON e.id = we.exercise_id
      LEFT JOIN exercise_variants v ON v.id = we.variant_id
      WHERE we.workout_id = $1::uuid
+       AND we.skipped_at IS NULL
      ORDER BY we.exercise_order`,
     [workoutId],
   );

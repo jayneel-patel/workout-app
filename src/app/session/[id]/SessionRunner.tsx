@@ -114,7 +114,7 @@ function editsFromExercises(list: ExerciseBlock[]): Record<string, EditPair> {
 }
 
 function unitSuffix(unit: string): string | undefined {
-  return unit === "lb" || unit === "kg" ? unit : undefined;
+  return unit === "kg" ? "kg" : undefined;
 }
 
 export function SessionRunner({
@@ -403,17 +403,64 @@ export function SessionRunner({
     });
   }
 
-  function complete(as: "completed_as_prescribed" | "modified") {
+  function deleteSet(workoutExerciseId: string, setId: string) {
+    if (saveTimers.current[setId]) {
+      clearTimeout(saveTimers.current[setId]);
+      delete saveTimers.current[setId];
+    }
+    setError(null);
+    startTransition(async () => {
+      const res = await fetch(`/api/sessions/${workoutId}/sets/${setId}`, {
+        method: "DELETE",
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) {
+        setError(data.error ?? "Couldn’t remove set");
+        return;
+      }
+
+      setExercises((prev) => {
+        const updated = prev.map((ex) => {
+          if (ex.workoutExerciseId !== workoutExerciseId) return ex;
+          const remaining = ex.sets
+            .filter((s) => s.id !== setId)
+            .map((s, idx) => ({ ...s, setNumber: idx + 1 }));
+          return { ...ex, sets: remaining };
+        });
+        const block = updated.find((e) => e.workoutExerciseId === workoutExerciseId);
+        if (block) {
+          const adapted = draftFromSuggestion(block, lighterDay, block.sets);
+          setDrafts((d) => ({
+            ...d,
+            [workoutExerciseId]: { weight: adapted.weight, reps: adapted.reps },
+          }));
+          setReasons((r) => ({ ...r, [workoutExerciseId]: adapted.reason }));
+        }
+        return updated;
+      });
+      setSetEdits((prev) => {
+        const { [setId]: _, ...rest } = prev;
+        return rest;
+      });
+      setSetStatus((prev) => {
+        const { [setId]: _, ...rest } = prev;
+        return rest;
+      });
+      router.refresh();
+    });
+  }
+
+  function complete() {
     setError(null);
     startTransition(async () => {
       const res = await fetch(`/api/sessions/${workoutId}/complete`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ status: as }),
+        body: JSON.stringify({}),
       });
       const data = await res.json();
       if (!res.ok) {
-        setError(data.error ?? "Failed to complete");
+        setError(data.error ?? "Failed to publish");
         return;
       }
       router.push("/session");
@@ -456,7 +503,7 @@ export function SessionRunner({
         const draft = drafts[ex.workoutExerciseId] ?? { weight: "", reps: "" };
         const reason = reasons[ex.workoutExerciseId] ?? ex.suggestionLabel;
         const isSkipping = skipTarget === ex.workoutExerciseId;
-        const weightUnit = ex.sets[0] ? unitSuffix(ex.sets[0].weightUnit) : "lb";
+        const weightUnit = ex.sets[0] ? unitSuffix(ex.sets[0].weightUnit) : undefined;
 
         return (
           <section key={ex.workoutExerciseId} className="space-y-2.5 border-t border-[var(--line)] pt-4">
@@ -594,20 +641,32 @@ export function SessionRunner({
                           min={0}
                           emptyAs={0}
                         />
-                        <span
-                          className={`text-center text-[10px] tabular-nums ${
-                            st === "saving"
-                              ? "text-[var(--ink-muted)]"
-                              : st === "saved"
-                                ? "text-[var(--accent)]"
-                                : st === "error"
-                                  ? "text-[var(--danger)]"
-                                  : "text-transparent"
-                          }`}
-                          aria-live="polite"
-                        >
-                          {st === "saving" ? "…" : st === "saved" ? "✓" : st === "error" ? "!" : "·"}
-                        </span>
+                        <div className="flex items-center justify-end">
+                          {st ? (
+                            <span
+                              className={`w-7 text-center text-[10px] tabular-nums ${
+                                st === "saving"
+                                  ? "text-[var(--ink-muted)]"
+                                  : st === "saved"
+                                    ? "text-[var(--accent)]"
+                                    : "text-[var(--danger)]"
+                              }`}
+                              aria-live="polite"
+                            >
+                              {st === "saving" ? "…" : st === "saved" ? "✓" : "!"}
+                            </span>
+                          ) : (
+                            <button
+                              type="button"
+                              disabled={pending}
+                              aria-label={`Remove set ${s.setNumber}`}
+                              onClick={() => deleteSet(ex.workoutExerciseId, s.id)}
+                              className="flex h-8 w-8 items-center justify-center rounded-lg text-sm text-[var(--ink-muted)] hover:text-[var(--danger)] disabled:opacity-50"
+                            >
+                              ×
+                            </button>
+                          )}
+                        </div>
                       </li>
                     );
                   })}
@@ -632,7 +691,7 @@ export function SessionRunner({
                   min={0}
                   emptyAs={0}
                   wide
-                  unit={weightUnit ?? "lb"}
+                  unit={weightUnit}
                 />
                 <span className="text-sm text-[var(--ink-muted)]">×</span>
                 <InlineStepper
@@ -663,10 +722,7 @@ export function SessionRunner({
           <ul className="divide-y divide-[var(--line)]">
             {substitutes.map((s) => (
               <li key={s.exerciseId} className="flex items-center justify-between gap-2 py-2">
-                <span className="text-sm text-[var(--ink)]">
-                  {s.exerciseName}
-                  {s.uses ? <span className="text-[var(--ink-muted)]"> · {s.uses}×</span> : null}
-                </span>
+                <span className="text-sm text-[var(--ink)]">{s.exerciseName}</span>
                 <button
                   type="button"
                   disabled={pending}
@@ -698,7 +754,6 @@ export function SessionRunner({
             {catalog.map((c) => (
               <option key={c.id} value={c.id}>
                 {c.name}
-                {c.uses ? ` · ${c.uses}` : ""}
               </option>
             ))}
           </select>
@@ -720,18 +775,10 @@ export function SessionRunner({
           <button
             type="button"
             disabled={pending}
-            onClick={() => complete("completed_as_prescribed")}
+            onClick={() => complete()}
             className="btn-primary disabled:opacity-60 sm:min-w-[9rem]"
           >
             Publish
-          </button>
-          <button
-            type="button"
-            disabled={pending}
-            onClick={() => complete("modified")}
-            className="btn-secondary disabled:opacity-60"
-          >
-            Publish · changed
           </button>
           <button
             type="button"

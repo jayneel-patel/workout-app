@@ -75,3 +75,27 @@ Fix: weekday-history suggestions + ET “today”; cleared stale Wed planned Che
 - Home is brand-first (“Workout” hero) with glass panel + typographic stats
 - Train / Plans / History / Import / Onboarding / Progress use the same surface language
 - Still responsive: phone bottom tabs, desktop top nav + wider grids
+
+### First live gym session on Vercel (`workout-app-jp.vercel.app`, 2026-12-18)
+
+Overall: **fun, enjoyable, and easy to use** on the gym floor. Issues & ideas captured from live use:
+
+**Bugs / quick cleanups**
+- **Removed movements leak into published workouts** (History count `12 exercises · 43 sets` and workout detail both still show skipped/0-set movements).
+- **Remove a set** — no delete action on logged sets yet (only PATCH edit exists).
+- **Hide usage counts** in the exercise picker (`Curl · 743` → `Curl`).
+- **Drop redundant `lb` labels** across runner/history (assume lb by default; machine numbers aren't always true lbs).
+- **Drop "total sets logged" / "total volume (lb reps)"** readouts.
+- **Edit workout title** during/after a session (e.g. Friday `Chest + Triceps` → `Chest + Arms`).
+- **Publish vs Publish · changed** — confusing distinction; consider single **Publish** that auto-tags `modified` when plan changed.
+
+**Session runner features**
+- **Weighted "total reps" tracker** per movement (and/or muscle group): scale lighter/heavier sets (e.g. 0.5×, 0.75×, 1.5×, 2× relative to working weight) toward a target like ~40 effective reps (or fall back to raw total reps if needed).
+- **Supersets**: add "Create / Add superset" next to "Add set" to group paired movements cleanly.
+- **Drag-to-reorder movements** (mobile-friendly touch reordering).
+- **"Suggest next movement"** button: looks at movements already done today and recommends the next exercise.
+
+**Smart scaling & performance**
+- **Dynamic weight + rep scaling**: step increments scale with starting load (e.g. 5–10 at 210, 1 at 15) and adapt from prior movement history (also reduces need to track gyms); changing weight auto-adjusts suggested reps inversely (heavier → fewer reps, lighter → more reps) and updates live on page.
+- **Client/server caching**: fetch prior workout data once and only re-fetch/invalidate on DB-backed writes to cut redundant API calls.
+

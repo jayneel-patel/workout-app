@@ -1,5 +1,5 @@
 import type pg from "pg";
-import type { MuscleGroup } from "../catalog/muscleGroups";
+import { muscleGroupsFromTitle, type MuscleGroup } from "../catalog/muscleGroups";
 import { LOCAL_SEED_USER_ID } from "../db/seed";
 import { getTemplate } from "../templates/templates";
 import { workoutPath } from "../workouts/paths";
@@ -518,20 +518,81 @@ export async function promoteWorkoutToSession(
   return (rowCount ?? 0) > 0;
 }
 
+export async function updateSessionTitle(
+  client: pg.PoolClient,
+  userId: string,
+  workoutId: string,
+  rawTitle: string,
+): Promise<{ title: string } | null> {
+  const title = rawTitle.trim();
+  if (!title) throw new Error("Title cannot be empty");
+  if (title.length > 120) throw new Error("Title is too long");
+
+  const muscles = muscleGroupsFromTitle(title);
+  const { rows } = await client.query<{ title_raw: string }>(
+    `UPDATE workouts
+     SET title_raw = $3,
+         title_muscle_groups = $4::muscle_group[],
+         updated_at = now()
+     WHERE id = $1::uuid AND user_id = $2::uuid
+       AND status <> 'skipped'
+     RETURNING title_raw`,
+    [workoutId, userId, title, muscles],
+  );
+  return rows[0] ? { title: rows[0].title_raw } : null;
+}
+
+async function detectSessionPublishStatus(
+  client: pg.PoolClient,
+  workoutId: string,
+): Promise<"completed_as_prescribed" | "modified"> {
+  const { rows: skippedRows } = await client.query<{ n: string }>(
+    `SELECT count(*)::text AS n
+     FROM workout_exercises
+     WHERE workout_id = $1::uuid AND skipped_at IS NOT NULL`,
+    [workoutId],
+  );
+  if (Number(skippedRows[0]?.n ?? 0) > 0) return "modified";
+
+  const { rows: head } = await client.query<{ template_id: string | null }>(
+    `SELECT template_id::text FROM workouts WHERE id = $1::uuid`,
+    [workoutId],
+  );
+  const templateId = head[0]?.template_id;
+  if (!templateId) return "completed_as_prescribed";
+
+  const { rows: plan } = await client.query<{ exercise_id: string }>(
+    `SELECT exercise_id::text FROM workout_template_exercises
+     WHERE template_id = $1::uuid ORDER BY position`,
+    [templateId],
+  );
+  const { rows: actual } = await client.query<{ exercise_id: string }>(
+    `SELECT exercise_id::text FROM workout_exercises
+     WHERE workout_id = $1::uuid AND skipped_at IS NULL ORDER BY exercise_order`,
+    [workoutId],
+  );
+  if (plan.length !== actual.length) return "modified";
+  for (let i = 0; i < plan.length; i++) {
+    if (plan[i]!.exercise_id !== actual[i]!.exercise_id) return "modified";
+  }
+  return "completed_as_prescribed";
+}
+
 export async function completeSession(
   client: pg.PoolClient,
   userId: string,
   workoutId: string,
-  status: "completed_as_prescribed" | "modified" = "completed_as_prescribed",
-): Promise<boolean> {
+  status?: "completed_as_prescribed" | "modified",
+): Promise<"completed_as_prescribed" | "modified" | null> {
+  const resolved = status ?? (await detectSessionPublishStatus(client, workoutId));
   const { rowCount } = await client.query(
     `UPDATE workouts
      SET status = $3::workout_status, updated_at = now()
      WHERE id = $1::uuid AND user_id = $2::uuid
        AND status IN ('in_progress', 'planned')`,
-    [workoutId, userId, status],
+    [workoutId, userId, resolved],
   );
-  return (rowCount ?? 0) > 0;
+  return (rowCount ?? 0) > 0 ? resolved : null;
 }
 
 export async function skipSession(

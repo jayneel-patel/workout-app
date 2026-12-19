@@ -93,7 +93,7 @@ export default async function ExerciseAnalyticsPage({
   const basePath = `/analytics/exercise/${slug}${baseQs.toString() ? `?${baseQs}` : ""}`;
 
   const filterSummary = [implement, angle, attachment, grip].filter(Boolean).join(" · ") || "all setups";
-  const unit = result.ok ? result.data.summary.weightUnit ?? "" : "";
+  const unit = result.ok && result.data.summary.weightUnit === "kg" ? "kg" : "";
 
   return (
     <div className="space-y-8">
@@ -155,10 +155,8 @@ export default async function ExerciseAnalyticsPage({
         <p className="text-sm text-[var(--ink-muted)]">{result.error}</p>
       ) : (
         <>
-          <section className="grid gap-4 sm:grid-cols-2 lg:grid-cols-5">
+          <section className="grid gap-4 sm:grid-cols-3">
             <Stat label="Sessions" value={String(result.data.summary.sessions)} />
-            <Stat label="Sets" value={String(result.data.summary.sets)} />
-            <Stat label="Volume" value={result.data.summary.totalVolume.toLocaleString()} />
             <Stat
               label="Best weight"
               value={

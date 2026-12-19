@@ -40,10 +40,9 @@ export default async function HomePage() {
               <p className="mt-1">Check that the database is running, then refresh.</p>
             </div>
           ) : (
-            <dl className="grid grid-cols-2 gap-x-6 gap-y-5 border-t border-[var(--line)]/80 pt-5 lg:border-t-0 lg:border-l lg:pl-8 lg:pt-0">
+            <dl className="grid grid-cols-2 gap-x-6 gap-y-5 border-t border-[var(--line)]/80 pt-5 sm:grid-cols-3 lg:grid-cols-2 lg:border-t-0 lg:border-l lg:pl-8 lg:pt-0">
               <Stat label="Workouts" value={result.data.workouts.toLocaleString()} />
               <Stat label="Exercises" value={result.data.exercises.toLocaleString()} />
-              <Stat label="Sets logged" value={result.data.sets.toLocaleString()} />
               <Stat label="Last session" value={formatDay(result.data.lastWorkoutOn)} />
             </dl>
           )}
