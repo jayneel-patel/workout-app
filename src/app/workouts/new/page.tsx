@@ -55,8 +55,7 @@ export default async function NewWorkoutPage({
           New workout
         </h1>
         <p className="max-w-2xl text-sm leading-relaxed text-[var(--ink-muted)]">
-          Pick a movement, then an existing setup — or describe a new one (implement / angle / attachment). New
-          setups are saved as variants for next time.
+          Enter the workout yourself, or paste one day from your notes for a missed or mislogged session.
         </p>
       </div>
 

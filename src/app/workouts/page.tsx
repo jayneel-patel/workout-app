@@ -52,7 +52,7 @@ export default async function WorkoutsPage({
           href="/workouts/new"
           className="inline-flex min-h-[44px] items-center text-sm font-medium text-[var(--accent)] hover:underline md:min-h-0"
         >
-          + Log a workout manually
+          + Log a workout
         </Link>
       </div>
 

@@ -3,6 +3,7 @@
 import { useRouter } from "next/navigation";
 import { useEffect, useState, useTransition } from "react";
 import { newClientId } from "@/lib/id";
+import { NotesImportPanel } from "./NotesImportPanel";
 
 type CatalogExercise = { id: string; name: string; uses: number };
 type VariantRow = {
@@ -56,6 +57,7 @@ export function CreateWorkoutForm({
   const router = useRouter();
   const [pending, startTransition] = useTransition();
   const [date, setDate] = useState(defaultDate);
+  const [mode, setMode] = useState<"manual" | "notes">("manual");
   const [title, setTitle] = useState("");
   const [blocks, setBlocks] = useState<DraftBlock[]>(() => [emptyBlock(exercises)]);
   const [variantsByExercise, setVariantsByExercise] = useState<Record<string, VariantRow[]>>({});
@@ -153,6 +155,31 @@ export function CreateWorkoutForm({
 
   return (
     <div className="space-y-6">
+      <div className="flex flex-wrap gap-2">
+        <button
+          type="button"
+          onClick={() => setMode("manual")}
+          className={`rounded-md px-3 py-2 text-sm font-medium ${
+            mode === "manual"
+              ? "bg-[var(--accent)] text-[var(--on-accent)]"
+              : "border border-[var(--line)] text-[var(--ink-muted)]"
+          }`}
+        >
+          Enter manually
+        </button>
+        <button
+          type="button"
+          onClick={() => setMode("notes")}
+          className={`rounded-md px-3 py-2 text-sm font-medium ${
+            mode === "notes"
+              ? "bg-[var(--accent)] text-[var(--on-accent)]"
+              : "border border-[var(--line)] text-[var(--ink-muted)]"
+          }`}
+        >
+          Paste from notes
+        </button>
+      </div>
+
       <div className="flex flex-wrap gap-4">
         <label className="space-y-1 text-sm">
           <span className="text-xs uppercase tracking-[0.14em] text-[var(--ink-muted)]">Date</span>
@@ -163,6 +190,7 @@ export function CreateWorkoutForm({
             className="block rounded-md border border-[var(--line)] bg-transparent px-3 py-2 text-[var(--ink)]"
           />
         </label>
+        {mode === "manual" ? (
         <label className="min-w-[12rem] flex-1 space-y-1 text-sm">
           <span className="text-xs uppercase tracking-[0.14em] text-[var(--ink-muted)]">Title</span>
           <input
@@ -172,8 +200,13 @@ export function CreateWorkoutForm({
             className="block w-full rounded-md border border-[var(--line)] bg-transparent px-3 py-2 text-[var(--ink)]"
           />
         </label>
+        ) : null}
       </div>
 
+      {mode === "notes" ? (
+        <NotesImportPanel date={date} onDateChange={setDate} />
+      ) : (
+      <>
       <ul className="space-y-6">
         {blocks.map((b, idx) => {
           const variants = variantsByExercise[b.exerciseId] ?? [];
@@ -330,6 +363,8 @@ export function CreateWorkoutForm({
       </div>
 
       {error ? <p className="text-sm text-red-600">{error}</p> : null}
+      </>
+      )}
     </div>
   );
 }
