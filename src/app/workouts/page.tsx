@@ -27,6 +27,7 @@ export default async function WorkoutsPage({
         LOCAL_SEED_USER_ID,
         monthStartIso(yearMonth),
         nextMonthStartIso(yearMonth),
+        client,
       );
       const templates = await listTemplates(client, LOCAL_SEED_USER_ID);
       return {

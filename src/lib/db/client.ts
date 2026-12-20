@@ -11,6 +11,7 @@ export function getPool(): pg.Pool {
       // Supabase / Neon poolers prefer fewer idle clients in serverless.
       max: process.env.VERCEL ? 1 : 10,
       idleTimeoutMillis: process.env.VERCEL ? 5_000 : 30_000,
+      connectionTimeoutMillis: 10_000,
     });
   }
   return globalForPg.__workoutPgPool;

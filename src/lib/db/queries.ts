@@ -1,3 +1,4 @@
+import type pg from "pg";
 import { getPool } from "./client";
 import { LOCAL_SEED_USER_ID } from "./seed";
 
@@ -218,9 +219,9 @@ export async function listWorkoutsInRange(
   userId: string,
   from: string,
   toExclusive: string,
+  db: Pick<pg.Pool, "query"> | Pick<pg.PoolClient, "query"> = getPool(),
 ): Promise<WorkoutListItem[]> {
-  const pool = getPool();
-  const { rows } = await pool.query<{
+  const { rows } = await db.query<{
     id: string;
     performed_on: string;
     session_ordinal: number;
