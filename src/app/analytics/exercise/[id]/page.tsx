@@ -99,7 +99,7 @@ export default async function ExerciseAnalyticsPage({
     <div className="space-y-8">
       <div className="space-y-3">
         <Link href="/analytics" className="text-sm text-[var(--accent)] hover:underline">
-          ← Analytics
+          ← Progress
         </Link>
         <h1 className="font-[family-name:var(--font-sora)] text-3xl font-semibold tracking-tight text-[var(--ink)]">
           {canonicalName}
@@ -155,8 +155,16 @@ export default async function ExerciseAnalyticsPage({
         <p className="text-sm text-[var(--ink-muted)]">{result.error}</p>
       ) : (
         <>
-          <section className="grid gap-4 sm:grid-cols-3">
-            <Stat label="Sessions" value={String(result.data.summary.sessions)} />
+          <section className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
+            <Stat label="Frequency" value={`${result.data.summary.sessions} sessions`} />
+            <Stat
+              label="Avg sets / workout"
+              value={
+                result.data.summary.sessions > 0
+                  ? (result.data.summary.sets / result.data.summary.sessions).toFixed(1)
+                  : "—"
+              }
+            />
             <Stat
               label="Best weight"
               value={
@@ -193,7 +201,7 @@ export default async function ExerciseAnalyticsPage({
 
           <section className="space-y-3">
             <h2 className="font-[family-name:var(--font-sora)] text-lg font-semibold text-[var(--ink)]">
-              Weekly volume
+              Volume, frequency, and average sets
             </h2>
             <VolumeChart data={result.data.weekly} />
           </section>

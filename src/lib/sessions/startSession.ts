@@ -10,6 +10,7 @@ import {
 } from "./naming";
 import { invalidateUserHistoryCache } from "./historyCache";
 import { suggestFirstSet } from "./suggestions";
+import { isPublishedWorkoutStatus } from "./workoutStatus";
 
 export type SessionLaunchStatus = "in_progress" | "planned";
 
@@ -511,11 +512,22 @@ export async function promoteWorkoutToSession(
 ): Promise<boolean> {
   const { rowCount } = await client.query(
     `UPDATE workouts
-     SET status = $3::workout_status, updated_at = now()
+     SET editing_from_status = CASE
+           WHEN status IN (
+             'historical_unclassified',
+             'completed_as_prescribed',
+             'modified',
+             'supplemental'
+           ) THEN status
+           ELSE editing_from_status
+         END,
+         status = $3::workout_status,
+         updated_at = now()
      WHERE id = $1::uuid AND user_id = $2::uuid
        AND status NOT IN ('skipped')`,
     [workoutId, userId, status],
   );
+  if ((rowCount ?? 0) > 0) invalidateUserHistoryCache(userId);
   return (rowCount ?? 0) > 0;
 }
 
@@ -589,7 +601,9 @@ export async function completeSession(
   const resolved = status ?? (await detectSessionPublishStatus(client, workoutId));
   const { rowCount } = await client.query(
     `UPDATE workouts
-     SET status = $3::workout_status, updated_at = now()
+     SET status = $3::workout_status,
+         editing_from_status = NULL,
+         updated_at = now()
      WHERE id = $1::uuid AND user_id = $2::uuid
        AND status IN ('in_progress', 'planned')`,
     [workoutId, userId, resolved],
@@ -601,19 +615,59 @@ export async function completeSession(
   return null;
 }
 
+export type SkipSessionResult =
+  | { kind: "skipped" }
+  | { kind: "restored"; status: string; historyPath: string };
+
 export async function skipSession(
   client: pg.PoolClient,
   userId: string,
   workoutId: string,
-): Promise<boolean> {
-  const { rowCount } = await client.query(
+): Promise<SkipSessionResult | null> {
+  const { rows } = await client.query<{
+    status: string;
+    performed_on: string;
+    session_ordinal: number;
+    restored: boolean;
+  }>(
     `UPDATE workouts
-     SET status = 'skipped', counts_toward_rotation = false, updated_at = now()
+     SET status = CASE
+           WHEN editing_from_status IN (
+             'historical_unclassified',
+             'completed_as_prescribed',
+             'modified',
+             'supplemental'
+           ) THEN editing_from_status
+           ELSE 'skipped'::workout_status
+         END,
+         counts_toward_rotation = CASE
+           WHEN editing_from_status IN (
+             'historical_unclassified',
+             'completed_as_prescribed',
+             'modified',
+             'supplemental'
+           ) THEN counts_toward_rotation
+           ELSE false
+         END,
+         editing_from_status = NULL,
+         updated_at = now()
      WHERE id = $1::uuid AND user_id = $2::uuid
-       AND status IN ('planned', 'in_progress')`,
+       AND status IN ('planned', 'in_progress')
+     RETURNING status::text, performed_on::text, session_ordinal,
+               (status <> 'skipped') AS restored`,
     [workoutId, userId],
   );
-  return (rowCount ?? 0) > 0;
+  const row = rows[0];
+  if (!row) return null;
+  invalidateUserHistoryCache(userId);
+  if (row.restored && isPublishedWorkoutStatus(row.status)) {
+    return {
+      kind: "restored",
+      status: row.status,
+      historyPath: workoutPath(row.performed_on, row.session_ordinal),
+    };
+  }
+  return { kind: "skipped" };
 }
 
 export async function getActiveSession(
@@ -628,6 +682,7 @@ export async function getActiveSession(
   templateId: string | null;
   templateName: string | null;
   sessionOrdinal: number;
+  editingFromStatus: string | null;
   exercises: {
     workoutExerciseId: string;
     exerciseId: string;
@@ -662,9 +717,11 @@ export async function getActiveSession(
     template_id: string | null;
     template_name: string | null;
     session_ordinal: number;
+    editing_from_status: string | null;
   }>(
     `SELECT w.id::text, w.performed_on::text, w.status::text, w.title_raw,
-            w.template_id::text, t.name AS template_name, w.session_ordinal
+            w.template_id::text, t.name AS template_name, w.session_ordinal,
+            w.editing_from_status::text
      FROM workouts w
      LEFT JOIN workout_templates t ON t.id = w.template_id
      WHERE w.id = $1::uuid AND w.user_id = $2::uuid`,
@@ -793,6 +850,7 @@ export async function getActiveSession(
     templateId: head.template_id,
     templateName: head.template_name,
     sessionOrdinal: head.session_ordinal,
+    editingFromStatus: head.editing_from_status,
     exercises,
   };
 }

@@ -11,6 +11,8 @@ import { loadProjectEnv } from "../../src/lib/db/env";
 import {
   completeSession,
   healEmptySessionFromTemplate,
+  promoteWorkoutToSession,
+  skipSession,
   startSessionFromTemplate,
   updateSessionTitle,
 } from "../../src/lib/sessions/startSession";
@@ -473,6 +475,21 @@ describe.skipIf(!dbUrl)("startSessionFromTemplate (any day)", () => {
       expect(drop2.segmentIndex).toBe(3);
       expect(drop2.dropSegment).toBe(2);
 
+      const main2 = await logSessionSet(asPool(), userId, {
+        workoutExerciseId: weId,
+        weight: 200,
+        reps: 8,
+      });
+      const dropOnSet2 = await logSessionSet(asPool(), userId, {
+        workoutExerciseId: weId,
+        weight: 150,
+        reps: 10,
+        isDrop: true,
+        setNumber: main2.setNumber,
+      });
+      expect(dropOnSet2.setNumber).toBe(2);
+      expect(dropOnSet2.dropSegment).toBe(1);
+
       // Edit drop2 inline
       const edited = await updateSessionSet(asPool(), userId, {
         setId: drop2.setId,
@@ -498,15 +515,62 @@ describe.skipIf(!dbUrl)("startSessionFromTemplate (any day)", () => {
       expect(afterDropDel).toEqual([
         { id: main1.setId, set_number: 1, segment_index: 1, drop_segment: null },
         { id: drop2.setId, set_number: 1, segment_index: 2, drop_segment: 1 },
+        { id: main2.setId, set_number: 2, segment_index: 1, drop_segment: null },
+        { id: dropOnSet2.setId, set_number: 2, segment_index: 2, drop_segment: 1 },
       ]);
 
-      // Deleting main1 removes both main1 and its remaining drop2
+      // Deleting main1 removes that set and its remaining drop; set 2 stays and shifts down
       await deleteSessionSet(asPool(), userId, main1.setId);
-      const { rows: afterMainDel } = await client.query<{ n: string }>(
-        `SELECT count(*)::text AS n FROM workout_sets WHERE workout_exercise_id = $1::uuid`,
+      const { rows: afterMainDel } = await client.query<{ set_number: number; n: string }>(
+        `SELECT set_number, count(*)::text AS n FROM workout_sets
+         WHERE workout_exercise_id = $1::uuid
+         GROUP BY set_number
+         ORDER BY set_number`,
         [weId],
       );
-      expect(Number(afterMainDel[0]!.n)).toBe(0);
+      expect(afterMainDel).toEqual([{ set_number: 1, n: "2" }]);
+    } finally {
+      await client.query("ROLLBACK");
+    }
+  });
+
+  it("restores a published workout when an edit draft is canceled", async () => {
+    if (!client || !dbReady) return;
+    await client.query("BEGIN");
+    try {
+      const day = "2030-09-12";
+      const inserted = await client.query<{ id: string }>(
+        `INSERT INTO workouts (
+           user_id, performed_on, session_ordinal, date_certainty, original_date_text,
+           title_raw, status, source, review_state, counts_toward_rotation
+         ) VALUES (
+           $1::uuid, $2::date, 1, 'explicit_year', $2,
+           'Logged Day', 'completed_as_prescribed', 'manual', 'auto_accepted', true
+         )
+         RETURNING id::text`,
+        [userId, day],
+      );
+      const workoutId = inserted.rows[0]!.id;
+
+      const promoted = await promoteWorkoutToSession(asPool(), userId, workoutId, "in_progress");
+      expect(promoted).toBe(true);
+
+      const { rows: editing } = await client.query<{ status: string; editing_from_status: string | null }>(
+        `SELECT status::text, editing_from_status::text FROM workouts WHERE id = $1::uuid`,
+        [workoutId],
+      );
+      expect(editing[0]!.status).toBe("in_progress");
+      expect(editing[0]!.editing_from_status).toBe("completed_as_prescribed");
+
+      const canceled = await skipSession(asPool(), userId, workoutId);
+      expect(canceled?.kind).toBe("restored");
+
+      const { rows: restored } = await client.query<{ status: string; editing_from_status: string | null }>(
+        `SELECT status::text, editing_from_status::text FROM workouts WHERE id = $1::uuid`,
+        [workoutId],
+      );
+      expect(restored[0]!.status).toBe("completed_as_prescribed");
+      expect(restored[0]!.editing_from_status).toBeNull();
     } finally {
       await client.query("ROLLBACK");
     }

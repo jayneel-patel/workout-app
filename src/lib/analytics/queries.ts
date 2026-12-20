@@ -155,15 +155,7 @@ export async function getAnalyticsDashboard(
     .filter((m) => m.achievedOn >= range.from)
     .slice(0, 30);
   const plateaus = detectPlateaus(allPoints, { asOf: range.to }).slice(0, 25);
-  const topMovements = topMovementsBySessions(windowPoints, 16);
-
-  const featuredSeries = topMovements.slice(0, 4).map((t) => ({
-    name: t.exerciseName,
-    exerciseId: t.exerciseId,
-    exerciseName: t.exerciseName,
-    variantId: null as string | null,
-    series: sparsifySeriesForChart(buildProgressSeries(windowPoints, t.exerciseId, undefined)),
-  }));
+  const topMovements = topMovementsBySessions(windowPoints, 24);
 
   return {
     range,
@@ -174,9 +166,9 @@ export async function getAnalyticsDashboard(
     recentMilestones,
     plateaus,
     topMovements,
-    featuredSeries,
+    featuredSeries: [],
     weekly: buildWeeklyVolume(windowPoints),
-    frequency: buildExerciseFrequency(windowPoints, 12),
+    frequency: buildExerciseFrequency(windowPoints, 24),
   };
 }
 

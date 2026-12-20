@@ -36,13 +36,38 @@ export default async function WorkoutDetailPage({ params }: { params: Promise<{ 
     return (
       <div className="space-y-4">
         <Link href="/workouts" className="text-sm text-[var(--accent)] hover:underline">
-          ← Workouts
+          ← History
         </Link>
         <p className="text-sm text-[var(--ink-muted)]">{resolved.error}</p>
       </div>
     );
   }
-  if (!resolved.data) notFound();
+  if (!resolved.data) {
+    if (parsed.kind === "date") {
+      return (
+        <div className="space-y-4">
+          <Link href="/workouts" className="text-sm text-[var(--accent)] hover:underline">
+            ← History
+          </Link>
+          <h1 className="page-title text-3xl">No workout on this date</h1>
+          <p className="text-sm text-[var(--ink-muted)]">
+            Nothing published for {formatDay(parsed.performedOn)}
+            {parsed.sessionOrdinal > 1 ? ` · session ${parsed.sessionOrdinal}` : ""}. Drafts stay on
+            Train until you publish.
+          </p>
+          <div className="flex flex-wrap gap-2">
+            <Link href="/session" className="btn-primary">
+              Go to Train
+            </Link>
+            <Link href="/workouts" className="btn-secondary">
+              Back to History
+            </Link>
+          </div>
+        </div>
+      );
+    }
+    notFound();
+  }
 
   const { detail: w, canonical } = resolved.data;
   // Drafts are Train-only until published.
@@ -75,7 +100,6 @@ export default async function WorkoutDetailPage({ params }: { params: Promise<{ 
 
       <div className="space-y-4">
         {w.exercises.map((ex) => {
-          // Group segments by setNumber so drop sets render cleanly inline (e.g. 210 x8 → 160 x10)
           const bySet = new Map<number, typeof ex.sets>();
           for (const s of ex.sets) {
             const list = bySet.get(s.setNumber) ?? [];
@@ -99,11 +123,28 @@ export default async function WorkoutDetailPage({ params }: { params: Promise<{ 
                 <p className="text-xs text-[var(--ink-muted)]">As written: {ex.label}</p>
               ) : null}
               <ul className="space-y-1.5 text-sm text-[var(--ink)]">
-                {grouped.map(([setNum, segs]) => (
-                  <li key={setNum} className="tabular-nums">
-                    {segs.map((s) => displaySetText(s.rawSetText)).join(" → ")}
-                  </li>
-                ))}
+                {grouped.map(([setNum, segs]) => {
+                  const main = segs.find((s) => s.segmentIndex === 1) ?? segs[0];
+                  const extras = segs.filter((s) => s !== main);
+                  return (
+                    <li key={setNum} className="tabular-nums">
+                      <span className="text-[var(--ink-muted)]">{setNum}. </span>
+                      {displaySetText(main?.rawSetText ?? "")}
+                      {extras.length > 0 ? (
+                        <span className="text-[var(--ink-muted)]">
+                          {" "}
+                          {extras
+                            .map((s) =>
+                              s.segmentKind === "drop"
+                                ? `→ drop ${displaySetText(s.rawSetText)}`
+                                : `→ ${displaySetText(s.rawSetText)}`,
+                            )
+                            .join(" ")}
+                        </span>
+                      ) : null}
+                    </li>
+                  );
+                })}
               </ul>
             </section>
           );

@@ -24,8 +24,9 @@ export default async function SessionHubPage() {
         title_raw: string | null;
         performed_on: string;
         status: string;
+        editing_from_status: string | null;
       }>(
-        `SELECT id::text, title_raw, performed_on::text, status::text
+        `SELECT id::text, title_raw, performed_on::text, status::text, editing_from_status::text
          FROM workouts
          WHERE user_id = $1::uuid AND status IN ('in_progress', 'planned')
          ORDER BY
@@ -114,7 +115,7 @@ export default async function SessionHubPage() {
                         <p className="text-xs text-[var(--ink-muted)]">{formatDay(w.performed_on)}</p>
                       </div>
                       <div className="flex items-center gap-2">
-                        <SkipSessionButton workoutId={w.id} />
+                        <SkipSessionButton workoutId={w.id} editingPublished={Boolean(w.editing_from_status)} />
                         <Link href={`/session/${w.id}`} className="btn-primary !min-h-[44px] px-4 md:!min-h-0 md:py-2">
                           Continue
                         </Link>
@@ -143,7 +144,7 @@ export default async function SessionHubPage() {
                         <p className="text-xs text-[var(--ink-muted)]">{formatDay(w.performed_on)}</p>
                       </div>
                       <div className="flex items-center gap-2">
-                        <SkipSessionButton workoutId={w.id} />
+                        <SkipSessionButton workoutId={w.id} editingPublished={Boolean(w.editing_from_status)} />
                         <Link
                           href={`/session/${w.id}`}
                           className="btn-secondary !min-h-[44px] px-4 md:!min-h-0 md:py-2"

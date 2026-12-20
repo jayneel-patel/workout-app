@@ -14,6 +14,8 @@
 export interface WeightedSetInput {
   weight: number | null;
   reps: number | null;
+  /** Drop segments count 1:1 — burnout work after a heavy set is not a light backoff. */
+  isDrop?: boolean;
 }
 
 export interface WeightedSetDetail {
@@ -55,6 +57,7 @@ export function resolveReferenceWeight(
     return suggestionWeight;
   }
   const weights = sets
+    .filter((s) => !s.isDrop)
     .map((s) => s.weight)
     .filter((w): w is number => w != null && Number.isFinite(w) && w > 0);
   if (weights.length === 0) return null;
@@ -75,7 +78,7 @@ export function computeWeightedReps(
 
   for (const s of sets) {
     const raw = s.reps != null && Number.isFinite(s.reps) && s.reps > 0 ? s.reps : 0;
-    const scale = repWeightScale(s.weight, referenceWeight);
+    const scale = s.isDrop ? 1 : repWeightScale(s.weight, referenceWeight);
     const weighted = raw > 0 ? Math.ceil(raw * scale) : 0;
     rawTotal += raw;
     weightedTotal += weighted;

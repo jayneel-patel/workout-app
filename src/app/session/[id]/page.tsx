@@ -89,6 +89,7 @@ export default async function SessionPage({ params }: { params: Promise<{ id: st
 
   const { session, catalog, variantsByExercise } = result.data;
   const historyPath = workoutPath(session.performedOn, session.sessionOrdinal);
+  const isDraft = session.status === "in_progress" || session.status === "planned";
 
   const statusLabel =
     session.status === "in_progress"
@@ -111,15 +112,20 @@ export default async function SessionPage({ params }: { params: Promise<{ id: st
           {formatDay(session.performedOn)} · {statusLabel}
           {session.templateName ? ` · ${session.templateName}` : ""}
           {" · "}
-          <Link href={historyPath} className="text-[var(--accent)] hover:underline">
-            View in history
-          </Link>
+          {isDraft ? (
+            <span>History after publish</span>
+          ) : (
+            <Link href={historyPath} className="text-[var(--accent)] hover:underline">
+              View in history
+            </Link>
+          )}
         </p>
       </div>
 
       <SessionRunner
         workoutId={session.workoutId}
         status={session.status}
+        editingFromStatus={session.editingFromStatus}
         catalog={catalog}
         exercises={session.exercises.map((ex) => {
           const variants = variantsByExercise[ex.exerciseId] ?? [];

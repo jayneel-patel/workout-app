@@ -6,9 +6,7 @@ import { LOCAL_SEED_USER_ID } from "@/lib/db/seed";
 import { tryDb } from "@/lib/db/queries";
 import { analyticsExercisePath } from "@/lib/exercises/slugs";
 import { workoutPath } from "@/lib/workouts/paths";
-import { ProgressChart } from "./ProgressChart";
 import { RangeFilter } from "./RangeFilter";
-import { VolumeChart } from "./VolumeChart";
 
 export const dynamic = "force-dynamic";
 
@@ -56,73 +54,27 @@ export default async function AnalyticsPage({
           </section>
 
           <section className="space-y-4">
-            <h2 className="font-[family-name:var(--font-sora)] text-xl font-semibold text-[var(--ink)]">
-              Weekly volume & frequency
-            </h2>
-            <VolumeChart data={result.data.weekly} />
-          </section>
-
-          <section className="space-y-6">
             <div className="space-y-1">
               <h2 className="font-[family-name:var(--font-sora)] text-xl font-semibold text-[var(--ink)]">
-                Featured progress
+                Movements
               </h2>
               <p className="text-sm text-[var(--ink-muted)]">
-                Most-trained movements in this range (all setups combined). Toggle volume on each chart.
+                Pick a movement to open its charts: strength, volume, frequency, and average sets per workout.
               </p>
             </div>
-            <div className="grid gap-8 lg:grid-cols-2">
-              {result.data.featuredSeries.map((f) => (
-                <div key={f.exerciseId} className="border-t border-[var(--line)] pt-4">
-                  <ProgressChart title={f.name} data={f.series} />
-                  <Link
-                    href={analyticsExercisePath(f.exerciseName, { asOf: range.to })}
-                    className="mt-2 inline-block text-xs text-[var(--accent)] hover:underline"
-                  >
-                    Filter setups →
-                  </Link>
-                </div>
-              ))}
-            </div>
-          </section>
-
-          <section className="space-y-4">
-            <h2 className="font-[family-name:var(--font-sora)] text-xl font-semibold text-[var(--ink)]">
-              Browse movements
-            </h2>
-            <ul className="divide-y divide-[var(--line)]/70">
-              {result.data.topMovements.map((m) => (
-                <li key={m.exerciseId} className="flex flex-wrap items-baseline justify-between gap-2 py-2 text-sm">
-                  <Link
-                    href={analyticsExercisePath(m.exerciseName, { asOf: range.to })}
-                    className="text-[var(--ink)] hover:text-[var(--accent)]"
-                  >
-                    {m.exerciseName}
-                  </Link>
-                  <span className="tabular-nums text-[var(--ink-muted)]">
-                    {m.sessions} sess · {m.setups} setup{m.setups === 1 ? "" : "s"}
-                  </span>
-                </li>
-              ))}
-            </ul>
-          </section>
-
-          <section className="space-y-4">
-            <h2 className="font-[family-name:var(--font-sora)] text-xl font-semibold text-[var(--ink)]">
-              Top by volume
-            </h2>
             <ul className="divide-y divide-[var(--line)]/70">
               {result.data.frequency.map((f) => (
-                <li key={f.exerciseId} className="flex flex-wrap items-baseline justify-between gap-2 py-2 text-sm">
+                <li key={f.exerciseId}>
                   <Link
                     href={analyticsExercisePath(f.exerciseName, { asOf: range.to })}
-                    className="text-[var(--ink)] hover:text-[var(--accent)]"
+                    className="flex min-h-[52px] flex-wrap items-baseline justify-between gap-2 py-3 text-sm"
                   >
-                    {f.exerciseName}
+                    <span className="text-[var(--ink)]">{f.exerciseName}</span>
+                    <span className="tabular-nums text-[var(--ink-muted)]">
+                      {f.sessions} sess · {f.sets} sets
+                      {f.sessions > 0 ? ` · ${(f.sets / f.sessions).toFixed(1)} sets/workout` : ""}
+                    </span>
                   </Link>
-                  <span className="tabular-nums text-[var(--ink-muted)]">
-                    {f.sessions} sess · {f.sets} sets · {f.volume.toLocaleString()} vol
-                  </span>
                 </li>
               ))}
             </ul>

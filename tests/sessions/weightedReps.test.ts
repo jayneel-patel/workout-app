@@ -55,4 +55,19 @@ describe("weightedReps", () => {
     expect(auto.weightedTotal).toBe(20); // 5 + 15
     expect(auto.rawTotal).toBe(20);
   });
+
+  it("counts drop-set reps 1:1 instead of discounting the lighter burnout load", () => {
+    const result = computeWeightedReps(
+      [
+        { weight: 210, reps: 8 },
+        { weight: 160, reps: 10, isDrop: true },
+        { weight: 120, reps: 12, isDrop: true },
+      ],
+      200,
+    );
+    expect(result.perSet.map((p) => p.scale)).toEqual([1.5, 1, 1]);
+    expect(result.perSet.map((p) => p.weightedReps)).toEqual([12, 10, 12]);
+    expect(result.weightedTotal).toBe(34);
+    expect(result.rawTotal).toBe(30);
+  });
 });

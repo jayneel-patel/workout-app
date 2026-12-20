@@ -167,11 +167,13 @@ function scalingAnchorFor(ex: ExerciseBlock): { weight: number | null; reps: num
 export function SessionRunner({
   workoutId,
   status,
+  editingFromStatus,
   exercises: initial,
   catalog: catalogProp,
 }: {
   workoutId: string;
   status: string;
+  editingFromStatus?: string | null;
   exercises: ExerciseBlock[];
   catalog?: CatalogExercise[];
 }) {
@@ -201,9 +203,12 @@ export function SessionRunner({
   const [substitutes, setSubstitutes] = useState<Substitute[] | null>(null);
   const [addExerciseId, setAddExerciseId] = useState(catalog[0]?.id ?? "");
 
-  // Inline dropset composer (per movement, attaches to latest set of that movement)
-  const [dropTargetId, setDropTargetId] = useState<string | null>(null);
+  // Inline dropset composer: drops attach to one parent set, never a running drop count.
+  const [dropTarget, setDropTarget] = useState<{ workoutExerciseId: string; setNumber: number } | null>(
+    null,
+  );
   const [dropDraft, setDropDraft] = useState<EditPair>({ weight: "", reps: "" });
+  const editingPublished = Boolean(editingFromStatus);
 
   // "Suggest next movement" state
   const [nextSuggestions, setNextSuggestions] = useState<NextMovement[] | null>(null);
@@ -301,19 +306,25 @@ export function SessionRunner({
     });
   }
 
-  function openDropComposer(ex: ExerciseBlock) {
-    const lastSeg = ex.sets[ex.sets.length - 1];
-    if (!lastSeg) return;
-    const lastEdit = setEdits[lastSeg.id];
-    const anchorW = lastEdit ? parseOptionalNumber(lastEdit.weight) : lastSeg.weight;
-    const anchorR = lastEdit ? parseOptionalNumber(lastEdit.reps) : lastSeg.reps;
+  function parentSetForDrop(ex: ExerciseBlock, setNumber: number): SetRow | null {
+    const segs = ex.sets.filter((s) => s.setNumber === setNumber);
+    return segs[segs.length - 1] ?? segs.find((s) => s.segmentIndex === 1) ?? null;
+  }
+
+  function openDropComposer(ex: ExerciseBlock, setNumber?: number) {
+    const targetSet = setNumber ?? ex.sets.reduce((m, s) => Math.max(m, s.setNumber), 0);
+    const anchor = parentSetForDrop(ex, targetSet);
+    if (!anchor) return;
+    const lastEdit = setEdits[anchor.id];
+    const anchorW = lastEdit ? parseOptionalNumber(lastEdit.weight) : anchor.weight;
+    const anchorR = lastEdit ? parseOptionalNumber(lastEdit.reps) : anchor.reps;
     const dropW = defaultDropWeight(anchorW, ex.recentWeights);
     const dropR = scaleRepsForWeightChange({
       anchorWeight: anchorW,
       anchorReps: anchorR,
       nextWeight: dropW,
     });
-    setDropTargetId(ex.workoutExerciseId);
+    setDropTarget({ workoutExerciseId: ex.workoutExerciseId, setNumber: targetSet });
     setDropDraft({
       weight: dropW != null ? String(dropW) : "",
       reps: dropR != null ? String(dropR) : anchorR != null ? String(anchorR) : "",
@@ -325,10 +336,11 @@ export function SessionRunner({
       setDropDraft((prev) => ({ ...prev, reps: value }));
       return;
     }
-    const lastSeg = ex.sets[ex.sets.length - 1];
-    const lastEdit = lastSeg ? setEdits[lastSeg.id] : undefined;
-    const anchorW = lastEdit ? parseOptionalNumber(lastEdit.weight) : lastSeg?.weight ?? null;
-    const anchorR = lastEdit ? parseOptionalNumber(lastEdit.reps) : lastSeg?.reps ?? null;
+    const setNumber = dropTarget?.setNumber ?? ex.sets.reduce((m, s) => Math.max(m, s.setNumber), 0);
+    const anchor = parentSetForDrop(ex, setNumber);
+    const lastEdit = anchor ? setEdits[anchor.id] : undefined;
+    const anchorW = lastEdit ? parseOptionalNumber(lastEdit.weight) : anchor?.weight ?? null;
+    const anchorR = lastEdit ? parseOptionalNumber(lastEdit.reps) : anchor?.reps ?? null;
     const nextWeight = parseOptionalNumber(value);
     const scaled = scaleRepsForWeightChange({
       anchorWeight: anchorW,
@@ -417,7 +429,7 @@ export function SessionRunner({
     }
   }
 
-  function logSet(workoutExerciseId: string, opts?: { isDrop?: boolean }) {
+  function logSet(workoutExerciseId: string, opts?: { isDrop?: boolean; setNumber?: number }) {
     const isDrop = !!opts?.isDrop;
     const source = isDrop ? dropDraft : (drafts[workoutExerciseId] ?? { weight: "", reps: "" });
     setError(null);
@@ -430,6 +442,7 @@ export function SessionRunner({
           weight: source.weight === "" ? null : Number(source.weight),
           reps: source.reps === "" ? null : Number(source.reps),
           isDrop,
+          setNumber: opts?.setNumber,
         }),
       });
       const data = await res.json();
@@ -479,7 +492,7 @@ export function SessionRunner({
           reps: newSet.reps != null ? String(newSet.reps) : "",
         },
       }));
-      if (isDrop) setDropTargetId(null);
+      if (isDrop) setDropTarget(null);
     });
   }
 
@@ -498,7 +511,7 @@ export function SessionRunner({
       }
       setExercises((prev) => prev.filter((ex) => ex.workoutExerciseId !== workoutExerciseId));
       setSkipTarget(null);
-      if (dropTargetId === workoutExerciseId) setDropTargetId(null);
+      if (dropTarget?.workoutExerciseId === workoutExerciseId) setDropTarget(null);
       setSubstitutes(data.substitutes ?? []);
     });
   }
@@ -802,7 +815,11 @@ export function SessionRunner({
         setError(data.error ?? "Failed to skip");
         return;
       }
-      router.push("/session");
+      if (data.restored && data.historyPath) {
+        router.push(data.historyPath);
+      } else {
+        router.push("/session");
+      }
       router.refresh();
     });
   }
@@ -912,7 +929,11 @@ export function SessionRunner({
         const draft = drafts[ex.workoutExerciseId] ?? { weight: "", reps: "" };
         const reason = reasons[ex.workoutExerciseId] ?? ex.suggestionLabel;
         const isSkipping = skipTarget === ex.workoutExerciseId;
-        const isAddingDrop = dropTargetId === ex.workoutExerciseId;
+        const isAddingDrop = dropTarget?.workoutExerciseId === ex.workoutExerciseId;
+        const dropParentSetNumber =
+          dropTarget?.workoutExerciseId === ex.workoutExerciseId
+            ? dropTarget.setNumber
+            : ex.sets.reduce((m, s) => Math.max(m, s.setNumber), 0);
         const weightUnit = ex.sets[0] ? unitSuffix(ex.sets[0].weightUnit) : undefined;
         const isDragging = draggingId === ex.workoutExerciseId;
 
@@ -922,6 +943,7 @@ export function SessionRunner({
           return {
             weight: edit ? parseOptionalNumber(edit.weight) : s.weight,
             reps: edit ? parseOptionalNumber(edit.reps) : s.reps,
+            isDrop: s.segmentKind === "drop" || s.segmentIndex > 1,
           };
         });
         const repSummary = computeWeightedReps(liveSets, ex.suggestionWeight);
@@ -935,8 +957,6 @@ export function SessionRunner({
           parseOptionalNumber(dropDraft.weight) ?? lastLoggedWeight ?? ex.suggestionWeight,
           ex.recentWeights,
         );
-
-        const latestSetNumber = ex.sets.reduce((m, s) => Math.max(m, s.setNumber), 0);
 
         return (
           <section
@@ -1113,9 +1133,19 @@ export function SessionRunner({
                           {isDropRow ? (
                             <span className="text-[11px] font-medium text-[var(--accent)]">↳ drop</span>
                           ) : (
-                            <span className="text-sm tabular-nums text-[var(--ink-muted)]">
-                              {s.setNumber}
-                            </span>
+                            <div className="flex flex-col items-start gap-0.5">
+                              <span className="text-sm tabular-nums text-[var(--ink-muted)]">
+                                {s.setNumber}
+                              </span>
+                              <button
+                                type="button"
+                                disabled={pending}
+                                onClick={() => openDropComposer(ex, s.setNumber)}
+                                className="text-[10px] font-medium text-[var(--accent)] hover:underline disabled:opacity-50"
+                              >
+                                + drop
+                              </button>
+                            </div>
                           )}
                           {detail && detail.scale !== 1 ? (
                             <span className="text-[9px] tabular-nums text-[var(--ink-muted)]">
@@ -1186,7 +1216,7 @@ export function SessionRunner({
             {active && !isSkipping && isAddingDrop ? (
               <div className="flex flex-wrap items-center gap-2 rounded-[var(--radius)] border border-[var(--accent)]/60 bg-[var(--accent-soft)]/20 px-2 py-2 sm:px-3">
                 <span className="text-xs font-semibold uppercase tracking-wide text-[var(--accent)]">
-                  Drop · #{latestSetNumber}
+                  Drop on set {dropParentSetNumber}
                 </span>
                 <InlineStepper
                   label="Drop set weight"
@@ -1211,7 +1241,7 @@ export function SessionRunner({
                   <button
                     type="button"
                     disabled={pending}
-                    onClick={() => setDropTargetId(null)}
+                    onClick={() => setDropTarget(null)}
                     className="h-9 px-2 text-xs text-[var(--ink-muted)] hover:text-[var(--ink)]"
                   >
                     Cancel
@@ -1219,7 +1249,12 @@ export function SessionRunner({
                   <button
                     type="button"
                     disabled={pending}
-                    onClick={() => logSet(ex.workoutExerciseId, { isDrop: true })}
+                    onClick={() =>
+                      logSet(ex.workoutExerciseId, {
+                        isDrop: true,
+                        setNumber: dropParentSetNumber,
+                      })
+                    }
                     className="h-9 rounded-lg bg-[var(--accent)] px-3 text-xs font-medium text-[var(--on-accent)] disabled:opacity-60"
                   >
                     Save drop
@@ -1258,7 +1293,7 @@ export function SessionRunner({
                       type="button"
                       disabled={pending}
                       onClick={() => {
-                        if (isAddingDrop) setDropTargetId(null);
+                        if (isAddingDrop) setDropTarget(null);
                         else openDropComposer(ex);
                       }}
                       className="h-9 rounded-lg border border-[var(--line)] px-2.5 text-xs font-medium text-[var(--ink-muted)] hover:border-[var(--accent)] hover:text-[var(--ink)] disabled:opacity-60"
@@ -1398,7 +1433,7 @@ export function SessionRunner({
             onClick={skip}
             className="h-10 px-3 text-sm text-[var(--ink-muted)] hover:text-[var(--ink)] disabled:opacity-60"
           >
-            Discard draft
+            {editingPublished ? "Cancel edit" : "Discard draft"}
           </button>
         </div>
       ) : (

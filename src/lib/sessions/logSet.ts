@@ -77,12 +77,22 @@ export async function logSessionSet(
       ? input.setNumber
       : latestSet;
 
+    const { rows: parentRows } = await client.query<{ n: string }>(
+      `SELECT count(*)::text AS n
+       FROM workout_sets
+       WHERE workout_exercise_id = $1::uuid AND set_number = $2 AND segment_index = 1`,
+      [input.workoutExerciseId, setNumber],
+    );
+    if (Number(parentRows[0]?.n ?? 0) < 1) {
+      throw new Error("Log a working set before adding a drop set");
+    }
+
     const { rows: segRows } = await client.query<{
       next_seg: string;
       next_drop: string;
     }>(
       `SELECT (coalesce(max(segment_index), 1) + 1)::text AS next_seg,
-              (coalesce(max(drop_segment), 0) + 1)::text AS next_drop
+              (count(*) FILTER (WHERE segment_kind = 'drop') + 1)::text AS next_drop
        FROM workout_sets
        WHERE workout_exercise_id = $1::uuid AND set_number = $2`,
       [input.workoutExerciseId, setNumber],

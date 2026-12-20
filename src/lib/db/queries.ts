@@ -212,6 +212,57 @@ export async function listRecentWorkouts(
   }));
 }
 
+/** Published workouts in `[from, to)` — History loads one calendar month at a time. */
+export async function listWorkoutsInRange(
+  userId: string,
+  from: string,
+  toExclusive: string,
+): Promise<WorkoutListItem[]> {
+  const pool = getPool();
+  const { rows } = await pool.query<{
+    id: string;
+    performed_on: string;
+    session_ordinal: number;
+    title_raw: string | null;
+    gym_name: string | null;
+    exercise_count: string;
+    set_count: string;
+  }>(
+    `SELECT w.id::text,
+            w.performed_on::text,
+            w.session_ordinal,
+            w.title_raw,
+            g.name AS gym_name,
+            count(DISTINCT we.id)::text AS exercise_count,
+            count(ws.id)::text AS set_count
+     FROM workouts w
+     LEFT JOIN gyms g ON g.id = w.gym_id
+     LEFT JOIN workout_exercises we ON we.workout_id = w.id AND we.skipped_at IS NULL
+     LEFT JOIN workout_sets ws ON ws.workout_exercise_id = we.id
+     WHERE w.user_id = $1::uuid
+       AND w.performed_on >= $2::date
+       AND w.performed_on < $3::date
+       AND w.status IN (
+         'historical_unclassified',
+         'completed_as_prescribed',
+         'modified',
+         'supplemental'
+       )
+     GROUP BY w.id, w.performed_on, w.session_ordinal, w.title_raw, g.name
+     ORDER BY w.performed_on ASC, w.session_ordinal ASC`,
+    [userId, from, toExclusive],
+  );
+  return rows.map((r) => ({
+    id: r.id,
+    performedOn: r.performed_on,
+    sessionOrdinal: r.session_ordinal,
+    titleRaw: r.title_raw,
+    gymName: r.gym_name,
+    exerciseCount: Number(r.exercise_count),
+    setCount: Number(r.set_count),
+  }));
+}
+
 export async function listGyms(userId = LOCAL_SEED_USER_ID): Promise<GymRow[]> {
   const pool = getPool();
   const { rows } = await pool.query<{
@@ -287,6 +338,8 @@ export async function resolveWorkoutId(
     `SELECT id::text FROM workouts
      WHERE user_id = $1::uuid AND performed_on = $2::date AND session_ordinal = $3
        AND status IN (
+         'planned',
+         'in_progress',
          'historical_unclassified',
          'completed_as_prescribed',
          'modified',
