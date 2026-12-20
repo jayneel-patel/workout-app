@@ -7,7 +7,13 @@ export const dynamic = "force-dynamic";
 
 export async function POST(_req: Request, ctx: { params: Promise<{ id: string }> }) {
   const { id } = await ctx.params;
-  const result = await withClient((client) => skipSession(client, LOCAL_SEED_USER_ID, id));
+  let result;
+  try {
+    result = await withClient((client) => skipSession(client, LOCAL_SEED_USER_ID, id));
+  } catch (err) {
+    const message = err instanceof Error ? err.message : "Couldn’t skip";
+    return NextResponse.json({ error: message }, { status: 400 });
+  }
   if (!result) return NextResponse.json({ error: "Session not found or not skippable" }, { status: 404 });
   if (result.kind === "restored") {
     return NextResponse.json({

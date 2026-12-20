@@ -1,6 +1,8 @@
 import Link from "next/link";
+import { withClient } from "@/lib/db/client";
 import { listWorkoutsInRange, tryDb } from "@/lib/db/queries";
 import { LOCAL_SEED_USER_ID } from "@/lib/db/seed";
+import { listTemplates } from "@/lib/templates/templates";
 import {
   monthStartIso,
   nextMonthStartIso,
@@ -20,7 +22,22 @@ export default async function WorkoutsPage({
   const today = todayIso();
   const yearMonth = parseYearMonth(sp.month, today);
   const result = await tryDb(() =>
-    listWorkoutsInRange(LOCAL_SEED_USER_ID, monthStartIso(yearMonth), nextMonthStartIso(yearMonth)),
+    withClient(async (client) => {
+      const workouts = await listWorkoutsInRange(
+        LOCAL_SEED_USER_ID,
+        monthStartIso(yearMonth),
+        nextMonthStartIso(yearMonth),
+      );
+      const templates = await listTemplates(client, LOCAL_SEED_USER_ID);
+      return {
+        workouts,
+        templates: templates.map((t) => ({
+          id: t.id,
+          name: t.name,
+          exerciseCount: t.exerciseCount,
+        })),
+      };
+    }),
   );
 
   return (
@@ -28,7 +45,7 @@ export default async function WorkoutsPage({
       <div className="space-y-3">
         <h1 className="page-title text-3xl lg:text-4xl">History</h1>
         <p className="page-lede text-sm lg:text-base">
-          Published workouts by day. Drafts stay on Train until you publish.
+          Tap a day to open a workout, plan one, or log a session for that date.
         </p>
         <Link
           href="/workouts/new"
@@ -41,7 +58,13 @@ export default async function WorkoutsPage({
       {!result.ok ? (
         <p className="text-sm text-[var(--ink-muted)]">Couldn’t load history right now.</p>
       ) : (
-        <HistoryCalendar key={yearMonth} yearMonth={yearMonth} today={today} workouts={result.data} />
+        <HistoryCalendar
+          key={yearMonth}
+          yearMonth={yearMonth}
+          today={today}
+          workouts={result.data.workouts}
+          templates={result.data.templates}
+        />
       )}
     </div>
   );

@@ -16,7 +16,7 @@ import {
   startSessionFromTemplate,
   updateSessionTitle,
 } from "../../src/lib/sessions/startSession";
-import { deleteSessionSet, logSessionSet, updateSessionSet } from "../../src/lib/sessions/logSet";
+import { deleteSessionSet, logSessionSet, moveSessionDrop, updateSessionSet } from "../../src/lib/sessions/logSet";
 import {
   addWorkoutExercise,
   reorderWorkoutExercises,
@@ -529,6 +529,76 @@ describe.skipIf(!dbUrl)("startSessionFromTemplate (any day)", () => {
         [weId],
       );
       expect(afterMainDel).toEqual([{ set_number: 1, n: "2" }]);
+    } finally {
+      await client.query("ROLLBACK");
+    }
+  });
+
+  it("moves a dropset onto another set and keeps the combined set line", async () => {
+    if (!client || !dbReady) return;
+    await client.query("BEGIN");
+    try {
+      const started = await startSessionFromTemplate(asPool(), userId, {
+        templateId,
+        performedOn: "2030-08-05",
+        status: "in_progress",
+      });
+      const weId = started.exercises[0]!.workoutExerciseId;
+
+      await logSessionSet(asPool(), userId, {
+        workoutExerciseId: weId,
+        weight: 210,
+        reps: 8,
+      });
+      const drop = await logSessionSet(asPool(), userId, {
+        workoutExerciseId: weId,
+        weight: 160,
+        reps: 10,
+        isDrop: true,
+      });
+      const main2 = await logSessionSet(asPool(), userId, {
+        workoutExerciseId: weId,
+        weight: 200,
+        reps: 8,
+      });
+
+      const moved = await moveSessionDrop(asPool(), userId, drop.setId, main2.setNumber);
+      expect(moved.fromSetNumber).toBe(1);
+      expect(moved.setNumber).toBe(2);
+      expect(moved.segmentIndex).toBe(2);
+      expect(moved.dropSegment).toBe(1);
+
+      const { rows } = await client.query<{
+        set_number: number;
+        segment_index: number;
+        raw_set_text: string;
+        raw_segment_text: string;
+      }>(
+        `SELECT set_number, segment_index, raw_set_text, raw_segment_text
+         FROM workout_sets WHERE workout_exercise_id = $1::uuid
+         ORDER BY set_number, segment_index`,
+        [weId],
+      );
+      expect(rows).toEqual([
+        {
+          set_number: 1,
+          segment_index: 1,
+          raw_set_text: "210 x8",
+          raw_segment_text: "210 x8",
+        },
+        {
+          set_number: 2,
+          segment_index: 1,
+          raw_set_text: "200 x8 / 160 x10",
+          raw_segment_text: "200 x8",
+        },
+        {
+          set_number: 2,
+          segment_index: 2,
+          raw_set_text: "200 x8 / 160 x10",
+          raw_segment_text: "160 x10",
+        },
+      ]);
     } finally {
       await client.query("ROLLBACK");
     }

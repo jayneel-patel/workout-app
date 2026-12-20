@@ -5,6 +5,7 @@ import { LOCAL_SEED_USER_ID } from "@/lib/db/seed";
 import { tryDb } from "@/lib/db/queries";
 import { listVariantsForExercise } from "@/lib/catalog/ensureExercise";
 import { getTemplate } from "@/lib/templates/templates";
+import { isIsoDate, todayIso } from "@/lib/workouts/paths";
 import { SessionSetupForm } from "./SessionSetupForm";
 
 export const dynamic = "force-dynamic";
@@ -12,10 +13,23 @@ export const dynamic = "force-dynamic";
 export default async function SessionSetupPage({
   searchParams,
 }: {
-  searchParams: Promise<{ templateId?: string }>;
+  searchParams: Promise<{
+    templateId?: string;
+    date?: string;
+    status?: string;
+    from?: string;
+    month?: string;
+  }>;
 }) {
-  const { templateId } = await searchParams;
+  const sp = await searchParams;
+  const templateId = sp.templateId;
   if (!templateId) notFound();
+  const defaultDate = sp.date && isIsoDate(sp.date) ? sp.date : todayIso();
+  const defaultStatus = sp.status === "planned" ? "planned" : "in_progress";
+  const returnPath =
+    sp.from === "calendar"
+      ? `/workouts?month=${sp.month && /^\d{4}-\d{2}$/.test(sp.month) ? sp.month : defaultDate.slice(0, 7)}`
+      : null;
 
   const result = await tryDb(() =>
     withClient(async (client) => {
@@ -57,19 +71,26 @@ export default async function SessionSetupPage({
   return (
     <div className="space-y-8">
       <div className="space-y-3">
-        <Link href="/templates" className="text-sm text-[var(--accent)] hover:underline">
-          ← Plans
+        <Link
+          href={returnPath ?? "/templates"}
+          className="text-sm text-[var(--accent)] hover:underline"
+        >
+          {returnPath ? "← History" : "← Plans"}
         </Link>
         <h1 className="font-[family-name:var(--font-sora)] text-3xl font-semibold tracking-tight text-[var(--ink)]">
           {template.name}
         </h1>
         <p className="max-w-md text-sm text-[var(--ink-muted)]">
-          Add or remove moves for today, pick setups if you want, then start — you can still change the plan mid-workout.
+          Add or remove moves for this day, pick setups if you want, then start or schedule — you can still change
+          the plan mid-workout.
         </p>
       </div>
 
       <SessionSetupForm
         templateId={template.id}
+        defaultDate={defaultDate}
+        defaultStatus={defaultStatus}
+        returnPath={returnPath}
         catalog={catalog}
         exercises={template.exercises.map((ex) => ({
           templateExerciseId: ex.id,

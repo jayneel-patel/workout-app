@@ -13,14 +13,22 @@ import {
 } from "@/lib/workouts/calendar";
 import { workoutPath } from "@/lib/workouts/paths";
 
+type PlanOpt = { id: string; name: string; exerciseCount: number };
+
+function isDraft(status?: string) {
+  return status === "planned" || status === "in_progress";
+}
+
 export function HistoryCalendar({
   yearMonth,
   today,
   workouts,
+  templates,
 }: {
   yearMonth: string;
   today: string;
   workouts: WorkoutListItem[];
+  templates: PlanOpt[];
 }) {
   const byDay = useMemo(() => {
     const map = new Map<string, WorkoutListItem[]>();
@@ -40,6 +48,7 @@ export function HistoryCalendar({
       workouts.map((w) => w.performedOn),
     ),
   );
+  const [planning, setPlanning] = useState(false);
   const detailsRef = useRef<HTMLElement>(null);
   const skipScroll = useRef(true);
 
@@ -49,12 +58,30 @@ export function HistoryCalendar({
       return;
     }
     detailsRef.current?.scrollIntoView({ behavior: "smooth", block: "center" });
-  }, [selected]);
+  }, [selected, planning]);
 
-  const selectedWorkouts = byDay.get(selected) ?? [];
+  const selectedItems = byDay.get(selected) ?? [];
+  const published = selectedItems.filter((w) => !isDraft(w.status));
+  const drafts = selectedItems.filter((w) => isDraft(w.status));
   const prevMonth = shiftYearMonth(yearMonth, -1);
   const nextMonth = shiftYearMonth(yearMonth, 1);
   const thisMonth = today.slice(0, 7);
+  const canStartNow = selected === today;
+  const hasPublished = published.length > 0;
+  const canPlan = !hasPublished && drafts.length === 0;
+  const isPast = selected < today;
+  const addHref = `/workouts/new?date=${selected}&month=${yearMonth}`;
+
+  function setupHref(templateId: string, status: "planned" | "in_progress") {
+    const qs = new URLSearchParams({
+      templateId,
+      date: selected,
+      status,
+      from: "calendar",
+      month: yearMonth,
+    });
+    return `/session/setup?${qs.toString()}`;
+  }
 
   return (
     <div className="space-y-5">
@@ -76,7 +103,7 @@ export function HistoryCalendar({
             </Link>
           ) : (
             <p className="text-xs text-[var(--ink-muted)]">
-              {workouts.length} workout{workouts.length === 1 ? "" : "s"}
+              {workouts.length} session{workouts.length === 1 ? "" : "s"}
             </p>
           )}
         </div>
@@ -105,23 +132,35 @@ export function HistoryCalendar({
             if (!cell.iso || cell.day == null) {
               return <div key={`empty-${idx}`} className="min-h-[52px] rounded-xl sm:min-h-[68px]" />;
             }
-            const dayWorkouts = byDay.get(cell.iso) ?? [];
-            const hasWorkout = dayWorkouts.length > 0;
+            const dayItems = byDay.get(cell.iso) ?? [];
+            const dayPublished = dayItems.filter((w) => !isDraft(w.status));
+            const dayDrafts = dayItems.filter((w) => isDraft(w.status));
+            const hasPublishedDay = dayPublished.length > 0;
+            const hasDraftDay = dayDrafts.length > 0;
             const isSelected = selected === cell.iso;
             const isToday = cell.iso === today;
+            const labelBits = [
+              hasPublishedDay ? `${dayPublished.length} workout${dayPublished.length === 1 ? "" : "s"}` : null,
+              hasDraftDay ? "planned" : null,
+            ].filter(Boolean);
             return (
               <button
                 key={cell.iso}
                 type="button"
-                onClick={() => setSelected(cell.iso!)}
+                onClick={() => {
+                  setSelected(cell.iso!);
+                  setPlanning(false);
+                }}
                 aria-pressed={isSelected}
-                aria-label={`${formatDay(cell.iso)}${hasWorkout ? `, ${dayWorkouts.length} workout${dayWorkouts.length === 1 ? "" : "s"}` : ", no workout"}`}
+                aria-label={`${formatDay(cell.iso)}${labelBits.length ? `, ${labelBits.join(", ")}` : ", no workout"}`}
                 className={`flex min-h-[52px] flex-col items-center justify-start rounded-xl px-0.5 py-1.5 text-center transition sm:min-h-[68px] sm:items-stretch sm:px-1.5 ${
                   isSelected
                     ? "bg-[var(--accent-soft)] ring-1 ring-[var(--accent)]"
-                    : hasWorkout
+                    : hasPublishedDay
                       ? "bg-[color-mix(in_srgb,var(--accent-soft)_55%,transparent)] hover:bg-[var(--accent-soft)]"
-                      : "hover:bg-[var(--control)]"
+                      : hasDraftDay
+                        ? "border border-dashed border-[var(--accent)]/50 hover:bg-[var(--control)]"
+                        : "hover:bg-[var(--control)]"
                 }`}
               >
                 <span
@@ -131,12 +170,19 @@ export function HistoryCalendar({
                 >
                   {cell.day}
                 </span>
-                {hasWorkout ? (
+                {hasPublishedDay ? (
                   <>
                     <span className="mt-1 h-1.5 w-1.5 rounded-full bg-[var(--accent)] sm:hidden" />
                     <span className="mt-1 hidden truncate text-[10px] leading-tight text-[var(--ink-muted)] sm:block">
-                      {dayWorkouts[0]!.titleRaw ?? "Workout"}
-                      {dayWorkouts.length > 1 ? ` +${dayWorkouts.length - 1}` : ""}
+                      {dayPublished[0]!.titleRaw ?? "Workout"}
+                      {dayPublished.length > 1 ? ` +${dayPublished.length - 1}` : ""}
+                    </span>
+                  </>
+                ) : hasDraftDay ? (
+                  <>
+                    <span className="mt-1 h-1.5 w-1.5 rounded-full border border-[var(--accent)] sm:hidden" />
+                    <span className="mt-1 hidden truncate text-[10px] leading-tight text-[var(--accent)] sm:block">
+                      {dayDrafts[0]?.status === "in_progress" ? "Draft" : "Planned"}
                     </span>
                   </>
                 ) : null}
@@ -146,15 +192,14 @@ export function HistoryCalendar({
         </div>
       </div>
 
-      <section ref={detailsRef} className="scroll-mb-28 space-y-3 pb-2">
+      <section ref={detailsRef} className="scroll-mb-28 space-y-4 pb-2">
         <h3 className="font-[family-name:var(--font-sora)] text-lg font-semibold text-[var(--ink)]">
           {formatDay(selected)}
         </h3>
-        {selectedWorkouts.length === 0 ? (
-          <p className="text-sm text-[var(--ink-muted)]">No published workout on this day.</p>
-        ) : (
+
+        {published.length > 0 ? (
           <ul className="space-y-2.5">
-            {selectedWorkouts.map((w) => (
+            {published.map((w) => (
               <li key={w.id}>
                 <Link
                   href={workoutPath(w.performedOn, w.sessionOrdinal)}
@@ -165,11 +210,7 @@ export function HistoryCalendar({
                       {w.titleRaw ?? "Untitled"}
                       {w.sessionOrdinal > 1 ? ` · #${w.sessionOrdinal}` : ""}
                     </p>
-                    {w.gymName ? (
-                      <p className="text-sm text-[var(--ink-muted)]">{w.gymName}</p>
-                    ) : (
-                      <p className="text-sm text-[var(--ink-muted)]">Tap to open</p>
-                    )}
+                    <p className="text-sm text-[var(--ink-muted)]">{w.gymName ?? "Tap to open"}</p>
                   </div>
                   <p className="text-xs tabular-nums text-[var(--ink-muted)]">
                     {w.exerciseCount} {w.exerciseCount === 1 ? "exercise" : "exercises"} · {w.setCount}{" "}
@@ -179,7 +220,88 @@ export function HistoryCalendar({
               </li>
             ))}
           </ul>
-        )}
+        ) : null}
+
+        {drafts.length > 0 ? (
+          <ul className="space-y-2.5">
+            {drafts.map((w) => (
+              <li key={w.id}>
+                <Link
+                  href={`/session/${w.id}`}
+                  className="surface-quiet flex min-h-[56px] flex-wrap items-center justify-between gap-2 px-4 py-3.5"
+                >
+                  <div>
+                    <p className="font-medium text-[var(--ink)]">{w.titleRaw ?? "Untitled"}</p>
+                    <p className="text-xs text-[var(--accent)]">
+                      {w.status === "in_progress" ? "Draft · in progress" : "Planned"}
+                    </p>
+                  </div>
+                  <span className="text-sm text-[var(--accent)]">Open in Train</span>
+                </Link>
+              </li>
+            ))}
+          </ul>
+        ) : null}
+
+        {published.length === 0 && drafts.length === 0 ? (
+          <p className="text-sm text-[var(--ink-muted)]">Nothing logged for this day yet.</p>
+        ) : null}
+
+        <div className="flex flex-col gap-2 sm:flex-row sm:flex-wrap">
+          {canPlan && !isPast ? (
+            <button type="button" onClick={() => setPlanning((v) => !v)} className="btn-primary">
+              {planning ? "Hide plans" : "Plan a workout"}
+            </button>
+          ) : null}
+          <Link href={addHref} className={isPast || !canPlan ? "btn-primary" : "btn-secondary"}>
+            Add a workout
+          </Link>
+          {canPlan && isPast ? (
+            <button type="button" onClick={() => setPlanning((v) => !v)} className="btn-secondary">
+              {planning ? "Hide plans" : "Plan a workout"}
+            </button>
+          ) : null}
+        </div>
+
+        {planning && canPlan ? (
+          <div className="space-y-2">
+            <p className="text-sm text-[var(--ink-muted)]">
+              Pick a plan for {formatDay(selected)}. You can still change moves before you save it.
+            </p>
+            {templates.length === 0 ? (
+              <p className="text-sm text-[var(--ink-muted)]">
+                No plans yet.{" "}
+                <Link href="/templates/new" className="text-[var(--accent)] hover:underline">
+                  Create one
+                </Link>
+                .
+              </p>
+            ) : (
+              <ul className="surface divide-y divide-[var(--line)] overflow-hidden">
+                {templates.map((t) => (
+                  <li key={t.id} className="flex flex-wrap items-center justify-between gap-2 px-4 py-3">
+                    <div>
+                      <p className="text-sm font-medium text-[var(--ink)]">{t.name}</p>
+                      <p className="text-xs text-[var(--ink-muted)]">
+                        {t.exerciseCount === 1 ? "1 exercise" : `${t.exerciseCount} exercises`}
+                      </p>
+                    </div>
+                    <div className="flex items-center gap-2">
+                      {canStartNow ? (
+                        <Link href={setupHref(t.id, "in_progress")} className="btn-secondary !min-h-[40px] px-3 text-sm">
+                          Start
+                        </Link>
+                      ) : null}
+                      <Link href={setupHref(t.id, "planned")} className="btn-primary !min-h-[40px] px-3 text-sm">
+                        Schedule
+                      </Link>
+                    </div>
+                  </li>
+                ))}
+              </ul>
+            )}
+          </div>
+        ) : null}
       </section>
     </div>
   );

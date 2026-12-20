@@ -11,6 +11,19 @@ function displaySetText(raw: string): string {
   return raw.replace(/(\d+(?:\.\d+)?)\s*lb\b/gi, "$1");
 }
 
+function formatLoggedSegment(s: {
+  weightLogged: number | null;
+  reps: number | null;
+  rawSetText: string;
+}): string {
+  if (s.weightLogged != null || s.reps != null) {
+    const weight = s.weightLogged != null ? String(s.weightLogged) : "BW";
+    const reps = s.reps != null ? String(s.reps) : "—";
+    return `${weight} x ${reps}`;
+  }
+  return displaySetText(s.rawSetText);
+}
+
 export const dynamic = "force-dynamic";
 
 export default async function WorkoutDetailPage({ params }: { params: Promise<{ id: string }> }) {
@@ -52,14 +65,20 @@ export default async function WorkoutDetailPage({ params }: { params: Promise<{ 
           <h1 className="page-title text-3xl">No workout on this date</h1>
           <p className="text-sm text-[var(--ink-muted)]">
             Nothing published for {formatDay(parsed.performedOn)}
-            {parsed.sessionOrdinal > 1 ? ` · session ${parsed.sessionOrdinal}` : ""}. Drafts stay on
-            Train until you publish.
+            {parsed.sessionOrdinal > 1 ? ` · session ${parsed.sessionOrdinal}` : ""}. You can log one
+            for this day, or plan it from the History calendar.
           </p>
           <div className="flex flex-wrap gap-2">
-            <Link href="/session" className="btn-primary">
-              Go to Train
+            <Link
+              href={`/workouts/new?date=${parsed.performedOn}&month=${parsed.performedOn.slice(0, 7)}`}
+              className="btn-primary"
+            >
+              Add a workout
             </Link>
-            <Link href="/workouts" className="btn-secondary">
+            <Link
+              href={`/workouts?month=${parsed.performedOn.slice(0, 7)}`}
+              className="btn-secondary"
+            >
               Back to History
             </Link>
           </div>
@@ -126,19 +145,17 @@ export default async function WorkoutDetailPage({ params }: { params: Promise<{ 
                 {grouped.map(([setNum, segs]) => {
                   const main = segs.find((s) => s.segmentIndex === 1) ?? segs[0];
                   const extras = segs.filter((s) => s !== main);
+                  const importedWholeLine =
+                    extras.length > 0 && extras.every((s) => s.rawSetText === main?.rawSetText);
                   return (
                     <li key={setNum} className="tabular-nums">
                       <span className="text-[var(--ink-muted)]">{setNum}. </span>
                       {displaySetText(main?.rawSetText ?? "")}
-                      {extras.length > 0 ? (
+                      {extras.length > 0 && !importedWholeLine ? (
                         <span className="text-[var(--ink-muted)]">
                           {" "}
                           {extras
-                            .map((s) =>
-                              s.segmentKind === "drop"
-                                ? `→ drop ${displaySetText(s.rawSetText)}`
-                                : `→ ${displaySetText(s.rawSetText)}`,
-                            )
+                            .map((s) => `/ ${formatLoggedSegment(s)}`)
                             .join(" ")}
                         </span>
                       ) : null}

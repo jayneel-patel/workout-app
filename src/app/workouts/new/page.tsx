@@ -2,12 +2,25 @@ import Link from "next/link";
 import { withClient } from "@/lib/db/client";
 import { LOCAL_SEED_USER_ID } from "@/lib/db/seed";
 import { tryDb } from "@/lib/db/queries";
-import { todayIso } from "@/lib/workouts/paths";
+import { isYearMonth } from "@/lib/workouts/calendar";
+import { isIsoDate, todayIso } from "@/lib/workouts/paths";
 import { CreateWorkoutForm } from "./CreateWorkoutForm";
 
 export const dynamic = "force-dynamic";
 
-export default async function NewWorkoutPage() {
+export default async function NewWorkoutPage({
+  searchParams,
+}: {
+  searchParams: Promise<{ date?: string; month?: string }>;
+}) {
+  const sp = await searchParams;
+  const defaultDate = sp.date && isIsoDate(sp.date) ? sp.date : todayIso();
+  const backHref =
+    sp.month && isYearMonth(sp.month)
+      ? `/workouts?month=${sp.month}`
+      : sp.date && isIsoDate(sp.date)
+        ? `/workouts?month=${sp.date.slice(0, 7)}`
+        : "/workouts";
   const catalog = await tryDb(() =>
     withClient(async (client) => {
       const { rows } = await client.query<{
@@ -35,8 +48,8 @@ export default async function NewWorkoutPage() {
   return (
     <div className="space-y-8">
       <div className="space-y-3">
-        <Link href="/workouts" className="text-sm text-[var(--accent)] hover:underline">
-          ← Workouts
+        <Link href={backHref} className="text-sm text-[var(--accent)] hover:underline">
+          ← History
         </Link>
         <h1 className="font-[family-name:var(--font-sora)] text-3xl font-semibold tracking-tight text-[var(--ink)]">
           New workout
@@ -50,7 +63,7 @@ export default async function NewWorkoutPage() {
       {!catalog.ok ? (
         <p className="text-sm text-[var(--ink-muted)]">{catalog.error}</p>
       ) : (
-        <CreateWorkoutForm exercises={catalog.data} defaultDate={todayIso()} />
+        <CreateWorkoutForm exercises={catalog.data} defaultDate={defaultDate} />
       )}
     </div>
   );

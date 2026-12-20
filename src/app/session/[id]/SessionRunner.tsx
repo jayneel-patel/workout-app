@@ -208,6 +208,16 @@ export function SessionRunner({
     null,
   );
   const [dropDraft, setDropDraft] = useState<EditPair>({ weight: "", reps: "" });
+  const [editingDropId, setEditingDropId] = useState<string | null>(null);
+  const [draggingDropId, setDraggingDropId] = useState<string | null>(null);
+  const [dropHoverHost, setDropHoverHost] = useState<string | null>(null);
+  const draggingDropRef = useRef<{
+    id: string;
+    workoutExerciseId: string;
+    fromSetNumber: number;
+  } | null>(null);
+  const dropHoverHostRef = useRef<string | null>(null);
+  const dropDragCleanupRef = useRef<(() => void) | null>(null);
   const editingPublished = Boolean(editingFromStatus);
 
   // "Suggest next movement" state
@@ -267,7 +277,7 @@ export function SessionRunner({
         ? "Drag ⋮⋮ or tap arrows to rearrange, then tap Done."
         : lighterDay
           ? "Lighter day on — new-set suggestions are scaled down."
-          : "Tap weight or reps to adjust. Drag ⋮⋮ or tap Reorder.",
+          : "Tap + Drop for the latest set. Move a drop onto any other set.",
     [lighterDay, reorderMode],
   );
 
@@ -307,8 +317,11 @@ export function SessionRunner({
   }
 
   function parentSetForDrop(ex: ExerciseBlock, setNumber: number): SetRow | null {
-    const segs = ex.sets.filter((s) => s.setNumber === setNumber);
-    return segs[segs.length - 1] ?? segs.find((s) => s.segmentIndex === 1) ?? null;
+    return (
+      ex.sets.find((s) => s.setNumber === setNumber && s.segmentIndex === 1) ??
+      ex.sets.find((s) => s.setNumber === setNumber) ??
+      null
+    );
   }
 
   function openDropComposer(ex: ExerciseBlock, setNumber?: number) {
@@ -325,6 +338,7 @@ export function SessionRunner({
       nextWeight: dropW,
     });
     setDropTarget({ workoutExerciseId: ex.workoutExerciseId, setNumber: targetSet });
+    setEditingDropId(null);
     setDropDraft({
       weight: dropW != null ? String(dropW) : "",
       reps: dropR != null ? String(dropR) : anchorR != null ? String(anchorR) : "",
@@ -785,7 +799,145 @@ export function SessionRunner({
         const { [target.id]: _, ...rest } = prev;
         return rest;
       });
+      if (editingDropId === target.id) setEditingDropId(null);
     });
+  }
+
+  function compactMovedSets(sets: SetRow[], dropId: string, targetSetNumber: number): SetRow[] {
+    const drop = sets.find((s) => s.id === dropId);
+    if (!drop) return sets;
+    const without = sets.filter((s) => s.id !== dropId);
+    const compactedSource = (() => {
+      let dropIdx = 0;
+      return without.map((s) => {
+        if (s.setNumber !== drop.setNumber || s.segmentIndex === 1) return s;
+        dropIdx += 1;
+        return {
+          ...s,
+          segmentIndex: dropIdx + 1,
+          dropSegment: s.segmentKind === "drop" ? dropIdx : s.dropSegment,
+        };
+      });
+    })();
+    const targetExtras = compactedSource.filter(
+      (s) => s.setNumber === targetSetNumber && s.segmentIndex > 1,
+    );
+    const nextDropCount =
+      targetExtras.filter((s) => s.segmentKind === "drop" || s.segmentIndex > 1).length + 1;
+    const moved: SetRow = {
+      ...drop,
+      setNumber: targetSetNumber,
+      segmentIndex: targetExtras.length + 2,
+      dropSegment: drop.segmentKind === "drop" ? nextDropCount : drop.dropSegment,
+    };
+    return [...compactedSource, moved].sort(
+      (a, b) => a.setNumber - b.setNumber || a.segmentIndex - b.segmentIndex,
+    );
+  }
+
+  function moveDrop(workoutExerciseId: string, drop: SetRow, targetSetNumber: number) {
+    if (drop.setNumber === targetSetNumber || pending) return;
+    setError(null);
+    startTransition(async () => {
+      const res = await fetch(`/api/sessions/${workoutId}/sets/${drop.id}`, {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ targetSetNumber }),
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) {
+        setError(data.error ?? "Couldn’t move that drop");
+        return;
+      }
+      setExercises((prev) =>
+        prev.map((ex) =>
+          ex.workoutExerciseId === workoutExerciseId
+            ? { ...ex, sets: compactMovedSets(ex.sets, drop.id, targetSetNumber) }
+            : ex,
+        ),
+      );
+      setEditingDropId(null);
+    });
+  }
+
+  function dropHostFromPoint(clientX: number, clientY: number): string | null {
+    const el = document.elementFromPoint(clientX, clientY);
+    const host = el?.closest("[data-drop-host]");
+    return host?.getAttribute("data-drop-host") ?? null;
+  }
+
+  function finishDropDrag() {
+    dropDragCleanupRef.current?.();
+    dropDragCleanupRef.current = null;
+    const dragging = draggingDropRef.current;
+    const host = dropHoverHostRef.current;
+    draggingDropRef.current = null;
+    dropHoverHostRef.current = null;
+    setDraggingDropId(null);
+    setDropHoverHost(null);
+    if (!dragging || !host) return;
+    const [workoutExerciseId, setRaw] = host.split(":");
+    const targetSetNumber = Number(setRaw);
+    if (workoutExerciseId !== dragging.workoutExerciseId || !Number.isFinite(targetSetNumber)) return;
+    const block = exercisesRef.current.find((ex) => ex.workoutExerciseId === workoutExerciseId);
+    const drop = block?.sets.find((s) => s.id === dragging.id);
+    if (!drop) return;
+    moveDrop(workoutExerciseId, drop, targetSetNumber);
+  }
+
+  function beginDropDrag(
+    drop: SetRow,
+    workoutExerciseId: string,
+    _start: { x: number; y: number },
+    mode: "touch" | "mouse",
+  ) {
+    if (!active || pending) return;
+    void _start;
+    dropDragCleanupRef.current?.();
+    draggingDropRef.current = {
+      id: drop.id,
+      workoutExerciseId,
+      fromSetNumber: drop.setNumber,
+    };
+    dropHoverHostRef.current = `${workoutExerciseId}:${drop.setNumber}`;
+    setDraggingDropId(drop.id);
+    setDropHoverHost(`${workoutExerciseId}:${drop.setNumber}`);
+    setEditingDropId(null);
+    setDropTarget(null);
+
+    const updateHover = (x: number, y: number) => {
+      if (y < 72) window.scrollBy(0, -10);
+      else if (y > window.innerHeight - 72) window.scrollBy(0, 10);
+      const host = dropHostFromPoint(x, y);
+      dropHoverHostRef.current = host;
+      setDropHoverHost(host);
+    };
+
+    if (mode === "touch") {
+      const onTouchMove = (ev: TouchEvent) => {
+        if (ev.touches.length === 0) return;
+        ev.preventDefault();
+        updateHover(ev.touches[0]!.clientX, ev.touches[0]!.clientY);
+      };
+      const onTouchEnd = () => finishDropDrag();
+      window.addEventListener("touchmove", onTouchMove, { passive: false });
+      window.addEventListener("touchend", onTouchEnd);
+      window.addEventListener("touchcancel", onTouchEnd);
+      dropDragCleanupRef.current = () => {
+        window.removeEventListener("touchmove", onTouchMove);
+        window.removeEventListener("touchend", onTouchEnd);
+        window.removeEventListener("touchcancel", onTouchEnd);
+      };
+    } else {
+      const onMouseMove = (ev: MouseEvent) => updateHover(ev.clientX, ev.clientY);
+      const onMouseUp = () => finishDropDrag();
+      window.addEventListener("mousemove", onMouseMove);
+      window.addEventListener("mouseup", onMouseUp);
+      dropDragCleanupRef.current = () => {
+        window.removeEventListener("mousemove", onMouseMove);
+        window.removeEventListener("mouseup", onMouseUp);
+      };
+    }
   }
 
   function complete() {
@@ -1083,7 +1235,7 @@ export function SessionRunner({
 
             {!isSkipping && ex.sets.length > 0 ? (
               <div className="overflow-hidden rounded-[var(--radius)] border border-[var(--line)] bg-[var(--bg-elevated)]">
-                <div className="grid grid-cols-[2.25rem_1fr_auto_1fr_2.5rem] items-center gap-1 border-b border-[var(--line)] px-2 py-1.5 text-[10px] font-medium uppercase tracking-wide text-[var(--ink-muted)] sm:grid-cols-[2.75rem_1fr_auto_1fr_3rem] sm:px-3">
+                <div className="grid grid-cols-[1.75rem_1fr_auto_1fr_2.25rem] items-center gap-1 border-b border-[var(--line)] px-2 py-1.5 text-[10px] font-medium uppercase tracking-wide text-[var(--ink-muted)] sm:grid-cols-[2.25rem_1fr_auto_1fr_2.5rem] sm:px-3">
                   <span>#</span>
                   <span>Weight</span>
                   <span className="text-center">×</span>
@@ -1091,8 +1243,8 @@ export function SessionRunner({
                   <span className="sr-only">Actions</span>
                 </div>
                 <ul>
-                  {ex.sets.map((s, setIdx) => {
-                    const isDropRow = s.segmentKind === "drop" || s.segmentIndex > 1;
+                  {groupExerciseSets(ex.sets).map((group) => {
+                    const s = group.main;
                     const edit = setEdits[s.id] ?? {
                       weight: s.weight != null ? String(s.weight) : "",
                       reps: s.reps != null ? String(s.reps) : "",
@@ -1100,108 +1252,333 @@ export function SessionRunner({
                     const rowWeightNum = parseOptionalNumber(edit.weight) ?? s.weight;
                     const rowStep = weightStepFor(rowWeightNum ?? activeLoad, ex.recentWeights);
                     const st = setStatus[s.id];
-                    const detail = repSummary.perSet[setIdx];
+                    const detail = repSummary.perSet[group.mainIndex];
+                    const composingHere =
+                      isAddingDrop && dropParentSetNumber === s.setNumber;
 
-                    if (!active) {
-                      return (
-                        <li
-                          key={s.id}
-                          className={`grid grid-cols-[2.25rem_1fr] gap-2 border-t border-[var(--line)] px-2 py-2 text-sm tabular-nums text-[var(--ink)] first:border-t-0 sm:px-3 ${
-                            isDropRow ? "bg-[var(--accent-soft)]/15" : ""
-                          }`}
-                        >
-                          <span className={isDropRow ? "text-xs text-[var(--accent)]" : "text-[var(--ink-muted)]"}>
-                            {isDropRow ? "↳" : s.setNumber}
-                          </span>
-                          <span>
-                            {s.weight != null
-                              ? `${s.weight}${unitSuffix(s.weightUnit) ?? ""}`
-                              : "BW"}{" "}
-                            × {s.reps ?? "—"}
-                          </span>
-                        </li>
-                      );
-                    }
+                    const dropHost = `${ex.workoutExerciseId}:${s.setNumber}`;
+                    const dropHovering = dropHoverHost === dropHost && draggingDropId != null;
+
                     return (
                       <li
                         key={s.id}
-                        className={`grid grid-cols-[2.25rem_1fr_auto_1fr_2.5rem] items-center gap-1 border-t border-[var(--line)] px-2 py-1.5 first:border-t-0 sm:grid-cols-[2.75rem_1fr_auto_1fr_3rem] sm:px-3 ${
-                          isDropRow ? "bg-[var(--accent-soft)]/15" : ""
+                        data-drop-host={dropHost}
+                        className={`border-t border-[var(--line)] first:border-t-0 ${
+                          dropHovering ? "bg-[var(--accent-soft)]/25" : ""
                         }`}
                       >
-                        <div className="flex flex-col leading-tight">
-                          {isDropRow ? (
-                            <span className="text-[11px] font-medium text-[var(--accent)]">↳ drop</span>
-                          ) : (
-                            <div className="flex flex-col items-start gap-0.5">
+                        {!active ? (
+                          <div className="grid grid-cols-[1.75rem_1fr] gap-2 px-2 py-2 text-sm tabular-nums text-[var(--ink)] sm:px-3">
+                            <span className="text-[var(--ink-muted)]">{s.setNumber}</span>
+                            <span>
+                              {s.weight != null
+                                ? `${s.weight}${unitSuffix(s.weightUnit) ?? ""}`
+                                : "BW"}{" "}
+                              × {s.reps ?? "—"}
+                              {group.drops.length > 0 ? (
+                                <span className="text-[var(--ink-muted)]">
+                                  {" "}
+                                  {group.drops
+                                    .map(({ row }) =>
+                                      `drop ${
+                                        row.weight != null
+                                          ? `${row.weight}${unitSuffix(row.weightUnit) ?? ""}`
+                                          : "BW"
+                                      } × ${row.reps ?? "—"}`,
+                                    )
+                                    .join(" · ")}
+                                </span>
+                              ) : null}
+                            </span>
+                          </div>
+                        ) : (
+                          <div className="grid grid-cols-[1.75rem_1fr_auto_1fr_2.25rem] items-center gap-1 px-2 py-1.5 sm:grid-cols-[2.25rem_1fr_auto_1fr_2.5rem] sm:px-3">
+                            <div className="flex flex-col leading-tight">
                               <span className="text-sm tabular-nums text-[var(--ink-muted)]">
                                 {s.setNumber}
                               </span>
+                              {detail && detail.scale !== 1 ? (
+                                <span className="text-[9px] tabular-nums text-[var(--ink-muted)]">
+                                  {detail.scale}×
+                                </span>
+                              ) : null}
+                            </div>
+                            <InlineStepper
+                              label={`Set ${s.setNumber} weight`}
+                              value={edit.weight}
+                              onChange={(v) => bumpSetEdit(s.id, "weight", v)}
+                              step={rowStep}
+                              min={0}
+                              emptyAs={0}
+                              wide
+                              unit={weightUnit}
+                            />
+                            <span className="px-0.5 text-sm text-[var(--ink-muted)]">×</span>
+                            <InlineStepper
+                              label={`Set ${s.setNumber} reps`}
+                              value={edit.reps}
+                              onChange={(v) => bumpSetEdit(s.id, "reps", v)}
+                              step={1}
+                              min={0}
+                              emptyAs={0}
+                            />
+                            <div className="flex items-center justify-end">
+                              {st ? (
+                                <span
+                                  className={`w-7 text-center text-[10px] tabular-nums ${
+                                    st === "saving"
+                                      ? "text-[var(--ink-muted)]"
+                                      : st === "saved"
+                                        ? "text-[var(--accent)]"
+                                        : "text-[var(--danger)]"
+                                  }`}
+                                  aria-live="polite"
+                                >
+                                  {st === "saving" ? "…" : st === "saved" ? "✓" : "!"}
+                                </span>
+                              ) : (
+                                <button
+                                  type="button"
+                                  disabled={pending}
+                                  aria-label={`Remove set ${s.setNumber}`}
+                                  onClick={() => deleteSet(ex.workoutExerciseId, s)}
+                                  className="flex h-8 w-8 items-center justify-center rounded-lg text-sm text-[var(--ink-muted)] hover:text-[var(--danger)] disabled:opacity-50"
+                                >
+                                  ×
+                                </button>
+                              )}
+                            </div>
+                          </div>
+                        )}
+
+                        {active && group.drops.length > 0 ? (
+                          <div className="space-y-1 px-2 pb-1.5 sm:px-3">
+                            {group.drops.map(({ row }) => {
+                              const dropEdit = setEdits[row.id] ?? {
+                                weight: row.weight != null ? String(row.weight) : "",
+                                reps: row.reps != null ? String(row.reps) : "",
+                              };
+                              const dropWeightNum = parseOptionalNumber(dropEdit.weight) ?? row.weight;
+                              const dropRowStep = weightStepFor(dropWeightNum ?? activeLoad, ex.recentWeights);
+                              const dropSt = setStatus[row.id];
+                              const editingThisDrop = editingDropId === row.id;
+                              const dropLabel = `${
+                                dropEdit.weight.trim() === ""
+                                  ? "BW"
+                                  : `${dropEdit.weight}${unitSuffix(row.weightUnit) ?? ""}`
+                              } × ${dropEdit.reps.trim() === "" ? "—" : dropEdit.reps}`;
+                              const mainSetNumbers = groupExerciseSets(ex.sets).map((g) => g.main.setNumber);
+                              const setIdx = mainSetNumbers.indexOf(row.setNumber);
+
+                              return (
+                                <div
+                                  key={row.id}
+                                  className={`flex flex-wrap items-center gap-1 rounded-md py-0.5 ${
+                                    draggingDropId === row.id ? "opacity-60" : ""
+                                  }`}
+                                >
+                                  <button
+                                    type="button"
+                                    aria-label={`Drag drop on set ${row.setNumber}`}
+                                    onTouchStart={(e) => {
+                                      if (e.touches[0]) {
+                                        beginDropDrag(
+                                          row,
+                                          ex.workoutExerciseId,
+                                          { x: e.touches[0].clientX, y: e.touches[0].clientY },
+                                          "touch",
+                                        );
+                                      }
+                                    }}
+                                    onMouseDown={(e) => {
+                                      if (e.button === 0) {
+                                        beginDropDrag(
+                                          row,
+                                          ex.workoutExerciseId,
+                                          { x: e.clientX, y: e.clientY },
+                                          "mouse",
+                                        );
+                                      }
+                                    }}
+                                    className="flex h-7 w-6 shrink-0 touch-none select-none cursor-grab items-center justify-center rounded-md text-xs text-[var(--ink-muted)] active:cursor-grabbing active:text-[var(--accent)]"
+                                  >
+                                    ⋮⋮
+                                  </button>
+                                  <span className="text-[10px] font-medium uppercase tracking-wide text-[var(--accent)]">
+                                    drop
+                                  </span>
+                                  {editingThisDrop ? (
+                                    <>
+                                      <InlineStepper
+                                        label={`Set ${row.setNumber} drop weight`}
+                                        value={dropEdit.weight}
+                                        onChange={(v) => bumpSetEdit(row.id, "weight", v)}
+                                        step={dropRowStep}
+                                        min={0}
+                                        emptyAs={0}
+                                        wide
+                                        compact
+                                        unit={weightUnit}
+                                      />
+                                      <span className="text-xs text-[var(--ink-muted)]">×</span>
+                                      <InlineStepper
+                                        label={`Set ${row.setNumber} drop reps`}
+                                        value={dropEdit.reps}
+                                        onChange={(v) => bumpSetEdit(row.id, "reps", v)}
+                                        step={1}
+                                        min={0}
+                                        emptyAs={0}
+                                        compact
+                                      />
+                                      <button
+                                        type="button"
+                                        disabled={pending}
+                                        aria-label={`Done editing drop on set ${row.setNumber}`}
+                                        onClick={() => setEditingDropId(null)}
+                                        className="flex h-7 w-7 items-center justify-center rounded-md text-sm font-medium text-[var(--accent)] disabled:opacity-50"
+                                      >
+                                        ✓
+                                      </button>
+                                    </>
+                                  ) : (
+                                    <button
+                                      type="button"
+                                      disabled={pending}
+                                      aria-label={`Edit drop on set ${row.setNumber}: ${dropLabel}`}
+                                      onClick={() => {
+                                        setDropTarget(null);
+                                        setEditingDropId(row.id);
+                                      }}
+                                      className="rounded-md px-1 py-0.5 text-xs tabular-nums text-[var(--ink)] hover:bg-[var(--accent-soft)]/40 hover:text-[var(--accent)] disabled:opacity-50"
+                                    >
+                                      {dropLabel}
+                                    </button>
+                                  )}
+                                  <div className="ml-auto flex items-center">
+                                    <button
+                                      type="button"
+                                      disabled={pending || setIdx <= 0}
+                                      aria-label={`Move drop on set ${row.setNumber} to previous set`}
+                                      onClick={() =>
+                                        moveDrop(ex.workoutExerciseId, row, mainSetNumbers[setIdx - 1]!)
+                                      }
+                                      className="flex h-7 w-7 items-center justify-center rounded-md text-xs text-[var(--ink-muted)] hover:text-[var(--ink)] disabled:opacity-30"
+                                    >
+                                      ↑
+                                    </button>
+                                    <button
+                                      type="button"
+                                      disabled={pending || setIdx < 0 || setIdx >= mainSetNumbers.length - 1}
+                                      aria-label={`Move drop on set ${row.setNumber} to next set`}
+                                      onClick={() =>
+                                        moveDrop(ex.workoutExerciseId, row, mainSetNumbers[setIdx + 1]!)
+                                      }
+                                      className="flex h-7 w-7 items-center justify-center rounded-md text-xs text-[var(--ink-muted)] hover:text-[var(--ink)] disabled:opacity-30"
+                                    >
+                                      ↓
+                                    </button>
+                                    {dropSt ? (
+                                      <span
+                                        className={`w-6 text-center text-[10px] ${
+                                          dropSt === "saving"
+                                            ? "text-[var(--ink-muted)]"
+                                            : dropSt === "saved"
+                                              ? "text-[var(--accent)]"
+                                              : "text-[var(--danger)]"
+                                        }`}
+                                        aria-live="polite"
+                                      >
+                                        {dropSt === "saving" ? "…" : dropSt === "saved" ? "✓" : "!"}
+                                      </span>
+                                    ) : (
+                                      <button
+                                        type="button"
+                                        disabled={pending}
+                                        aria-label={`Remove drop on set ${row.setNumber}`}
+                                        onClick={() => deleteSet(ex.workoutExerciseId, row)}
+                                        className="flex h-7 w-7 items-center justify-center rounded-md text-sm text-[var(--ink-muted)] hover:text-[var(--danger)] disabled:opacity-50"
+                                      >
+                                        ×
+                                      </button>
+                                    )}
+                                  </div>
+                                </div>
+                              );
+                            })}
+                          </div>
+                        ) : null}
+
+                        {active && composingHere ? (
+                          <div className="space-y-1.5 px-2 pb-2 sm:px-3">
+                            <div className="flex flex-wrap items-center gap-1">
+                              <span className="text-[10px] font-medium uppercase tracking-wide text-[var(--accent)]">
+                                drop on set
+                              </span>
+                              {groupExerciseSets(ex.sets).map((g) => (
+                                <button
+                                  key={g.main.id}
+                                  type="button"
+                                  disabled={pending}
+                                  aria-label={`Attach drop to set ${g.main.setNumber}`}
+                                  onClick={() => openDropComposer(ex, g.main.setNumber)}
+                                  className={`flex h-7 min-w-7 items-center justify-center rounded-md px-1.5 text-xs tabular-nums ${
+                                    dropParentSetNumber === g.main.setNumber
+                                      ? "bg-[var(--accent)] text-[var(--on-accent)]"
+                                      : "border border-[var(--line)] text-[var(--ink-muted)]"
+                                  }`}
+                                >
+                                  {g.main.setNumber}
+                                </button>
+                              ))}
+                            </div>
+                            <div className="flex flex-wrap items-center gap-1">
+                              <InlineStepper
+                                label="Drop set weight"
+                                value={dropDraft.weight}
+                                onChange={(v) => bumpDropDraft(ex, "weight", v)}
+                                step={dropStep}
+                                min={0}
+                                emptyAs={0}
+                                wide
+                                compact
+                                unit={weightUnit}
+                              />
+                              <span className="text-xs text-[var(--ink-muted)]">×</span>
+                              <InlineStepper
+                                label="Drop set reps"
+                                value={dropDraft.reps}
+                                onChange={(v) => bumpDropDraft(ex, "reps", v)}
+                                step={1}
+                                min={0}
+                                emptyAs={defaultReps(ex)}
+                                compact
+                              />
                               <button
                                 type="button"
                                 disabled={pending}
-                                onClick={() => openDropComposer(ex, s.setNumber)}
-                                className="text-[10px] font-medium text-[var(--accent)] hover:underline disabled:opacity-50"
+                                onClick={() =>
+                                  logSet(ex.workoutExerciseId, {
+                                    isDrop: true,
+                                    setNumber: dropParentSetNumber,
+                                  })
+                                }
+                                className="flex h-7 w-7 items-center justify-center rounded-md bg-[var(--accent)] text-sm font-medium text-[var(--on-accent)] disabled:opacity-60"
+                                aria-label="Save drop"
                               >
-                                + drop
+                                ✓
+                              </button>
+                              <button
+                                type="button"
+                                disabled={pending}
+                                onClick={() => setDropTarget(null)}
+                                className="flex h-7 w-7 items-center justify-center rounded-md text-sm text-[var(--ink-muted)] hover:text-[var(--ink)]"
+                                aria-label="Cancel drop"
+                              >
+                                ×
                               </button>
                             </div>
-                          )}
-                          {detail && detail.scale !== 1 ? (
-                            <span className="text-[9px] tabular-nums text-[var(--ink-muted)]">
-                              {detail.scale}×
-                            </span>
-                          ) : null}
-                        </div>
-                        <InlineStepper
-                          label={isDropRow ? `Set ${s.setNumber} drop weight` : `Set ${s.setNumber} weight`}
-                          value={edit.weight}
-                          onChange={(v) => bumpSetEdit(s.id, "weight", v)}
-                          step={rowStep}
-                          min={0}
-                          emptyAs={0}
-                          wide
-                          unit={weightUnit}
-                        />
-                        <span className="px-0.5 text-sm text-[var(--ink-muted)]">×</span>
-                        <InlineStepper
-                          label={isDropRow ? `Set ${s.setNumber} drop reps` : `Set ${s.setNumber} reps`}
-                          value={edit.reps}
-                          onChange={(v) => bumpSetEdit(s.id, "reps", v)}
-                          step={1}
-                          min={0}
-                          emptyAs={0}
-                        />
-                        <div className="flex items-center justify-end">
-                          {st ? (
-                            <span
-                              className={`w-7 text-center text-[10px] tabular-nums ${
-                                st === "saving"
-                                  ? "text-[var(--ink-muted)]"
-                                  : st === "saved"
-                                    ? "text-[var(--accent)]"
-                                    : "text-[var(--danger)]"
-                              }`}
-                              aria-live="polite"
-                            >
-                              {st === "saving" ? "…" : st === "saved" ? "✓" : "!"}
-                            </span>
-                          ) : (
-                            <button
-                              type="button"
-                              disabled={pending}
-                              aria-label={
-                                isDropRow
-                                  ? `Remove drop on set ${s.setNumber}`
-                                  : `Remove set ${s.setNumber}`
-                              }
-                              onClick={() => deleteSet(ex.workoutExerciseId, s)}
-                              className="flex h-8 w-8 items-center justify-center rounded-lg text-sm text-[var(--ink-muted)] hover:text-[var(--danger)] disabled:opacity-50"
-                            >
-                              ×
-                            </button>
-                          )}
-                        </div>
+                          </div>
+                        ) : null}
                       </li>
                     );
                   })}
@@ -1211,56 +1588,6 @@ export function SessionRunner({
 
             {!isSkipping && ex.sets.length === 0 && !active ? (
               <p className="text-sm text-[var(--ink-muted)]">No sets yet.</p>
-            ) : null}
-
-            {active && !isSkipping && isAddingDrop ? (
-              <div className="flex flex-wrap items-center gap-2 rounded-[var(--radius)] border border-[var(--accent)]/60 bg-[var(--accent-soft)]/20 px-2 py-2 sm:px-3">
-                <span className="text-xs font-semibold uppercase tracking-wide text-[var(--accent)]">
-                  Drop on set {dropParentSetNumber}
-                </span>
-                <InlineStepper
-                  label="Drop set weight"
-                  value={dropDraft.weight}
-                  onChange={(v) => bumpDropDraft(ex, "weight", v)}
-                  step={dropStep}
-                  min={0}
-                  emptyAs={0}
-                  wide
-                  unit={weightUnit}
-                />
-                <span className="text-sm text-[var(--ink-muted)]">×</span>
-                <InlineStepper
-                  label="Drop set reps"
-                  value={dropDraft.reps}
-                  onChange={(v) => bumpDropDraft(ex, "reps", v)}
-                  step={1}
-                  min={0}
-                  emptyAs={defaultReps(ex)}
-                />
-                <div className="ml-auto flex items-center gap-1.5">
-                  <button
-                    type="button"
-                    disabled={pending}
-                    onClick={() => setDropTarget(null)}
-                    className="h-9 px-2 text-xs text-[var(--ink-muted)] hover:text-[var(--ink)]"
-                  >
-                    Cancel
-                  </button>
-                  <button
-                    type="button"
-                    disabled={pending}
-                    onClick={() =>
-                      logSet(ex.workoutExerciseId, {
-                        isDrop: true,
-                        setNumber: dropParentSetNumber,
-                      })
-                    }
-                    className="h-9 rounded-lg bg-[var(--accent)] px-3 text-xs font-medium text-[var(--on-accent)] disabled:opacity-60"
-                  >
-                    Save drop
-                  </button>
-                </div>
-              </div>
             ) : null}
 
             {active && !isSkipping ? (
@@ -1441,6 +1768,22 @@ export function SessionRunner({
       )}
     </div>
   );
+}
+
+function isDropSegment(s: SetRow): boolean {
+  return s.segmentKind === "drop" || s.segmentIndex > 1;
+}
+
+function groupExerciseSets(sets: SetRow[]) {
+  const groups: { main: SetRow; mainIndex: number; drops: { row: SetRow; index: number }[] }[] = [];
+  sets.forEach((row, index) => {
+    if (!isDropSegment(row) || groups.length === 0) {
+      groups.push({ main: row, mainIndex: index, drops: [] });
+      return;
+    }
+    groups[groups.length - 1]!.drops.push({ row, index });
+  });
+  return groups;
 }
 
 function defaultReps(ex: ExerciseBlock): number {

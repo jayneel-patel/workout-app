@@ -1,7 +1,7 @@
 import { NextResponse } from "next/server";
 import { withClient, withTransaction } from "@/lib/db/client";
 import { LOCAL_SEED_USER_ID } from "@/lib/db/seed";
-import { deleteSessionSet, updateSessionSet } from "@/lib/sessions/logSet";
+import { deleteSessionSet, moveSessionDrop, updateSessionSet } from "@/lib/sessions/logSet";
 
 export const dynamic = "force-dynamic";
 
@@ -15,6 +15,7 @@ export async function PATCH(
     reps?: number | null;
     weightUnit?: "lb" | "kg" | "stack_index" | "plate_count" | "unresolved";
     weightKind?: "external" | "bodyweight" | "added" | "unknown";
+    targetSetNumber?: number;
   };
   try {
     body = await req.json();
@@ -23,6 +24,12 @@ export async function PATCH(
   }
 
   try {
+    if (body.targetSetNumber != null) {
+      const result = await withTransaction((client) =>
+        moveSessionDrop(client, LOCAL_SEED_USER_ID, setId, Number(body.targetSetNumber)),
+      );
+      return NextResponse.json(result);
+    }
     const result = await withClient((client) =>
       updateSessionSet(client, LOCAL_SEED_USER_ID, {
         setId,

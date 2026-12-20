@@ -18,7 +18,11 @@ export function SkipSessionButton({
     setError(null);
     startTransition(async () => {
       const res = await fetch(`/api/sessions/${workoutId}/skip`, { method: "POST" });
-      const data = await res.json();
+      const data = (await res.json().catch(() => ({}))) as {
+        error?: string;
+        restored?: boolean;
+        historyPath?: string;
+      };
       if (!res.ok) {
         setError(data.error ?? "Couldn’t skip");
         return;

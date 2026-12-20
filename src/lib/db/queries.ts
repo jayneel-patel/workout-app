@@ -116,6 +116,7 @@ export interface WorkoutListItem {
   gymName: string | null;
   exerciseCount: number;
   setCount: number;
+  status?: string;
 }
 
 export interface GymRow {
@@ -212,7 +213,7 @@ export async function listRecentWorkouts(
   }));
 }
 
-/** Published workouts in `[from, to)` — History loads one calendar month at a time. */
+/** Workouts in `[from, to)` — History loads one calendar month at a time, including drafts. */
 export async function listWorkoutsInRange(
   userId: string,
   from: string,
@@ -225,6 +226,7 @@ export async function listWorkoutsInRange(
     session_ordinal: number;
     title_raw: string | null;
     gym_name: string | null;
+    status: string;
     exercise_count: string;
     set_count: string;
   }>(
@@ -232,6 +234,7 @@ export async function listWorkoutsInRange(
             w.performed_on::text,
             w.session_ordinal,
             w.title_raw,
+            w.status::text,
             g.name AS gym_name,
             count(DISTINCT we.id)::text AS exercise_count,
             count(ws.id)::text AS set_count
@@ -243,12 +246,14 @@ export async function listWorkoutsInRange(
        AND w.performed_on >= $2::date
        AND w.performed_on < $3::date
        AND w.status IN (
+         'planned',
+         'in_progress',
          'historical_unclassified',
          'completed_as_prescribed',
          'modified',
          'supplemental'
        )
-     GROUP BY w.id, w.performed_on, w.session_ordinal, w.title_raw, g.name
+     GROUP BY w.id, w.performed_on, w.session_ordinal, w.title_raw, w.status, g.name
      ORDER BY w.performed_on ASC, w.session_ordinal ASC`,
     [userId, from, toExclusive],
   );
@@ -260,6 +265,7 @@ export async function listWorkoutsInRange(
     gymName: r.gym_name,
     exerciseCount: Number(r.exercise_count),
     setCount: Number(r.set_count),
+    status: r.status,
   }));
 }
 

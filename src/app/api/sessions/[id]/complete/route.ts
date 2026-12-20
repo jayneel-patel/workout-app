@@ -17,11 +17,16 @@ export async function POST(req: Request, ctx: { params: Promise<{ id: string }> 
     /* empty body ok — auto-detect */
   }
 
-  const resolved = await withClient((client) =>
-    completeSession(client, LOCAL_SEED_USER_ID, id, status),
-  );
-  if (!resolved) {
-    return NextResponse.json({ error: "Session not found or not active" }, { status: 404 });
+  try {
+    const resolved = await withClient((client) =>
+      completeSession(client, LOCAL_SEED_USER_ID, id, status),
+    );
+    if (!resolved) {
+      return NextResponse.json({ error: "Session not found or not active" }, { status: 404 });
+    }
+    return NextResponse.json({ ok: true, status: resolved });
+  } catch (err) {
+    const message = err instanceof Error ? err.message : "Couldn’t publish";
+    return NextResponse.json({ error: message }, { status: 400 });
   }
-  return NextResponse.json({ ok: true, status: resolved });
 }

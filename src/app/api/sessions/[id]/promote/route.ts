@@ -16,9 +16,14 @@ export async function POST(req: Request, ctx: { params: Promise<{ id: string }> 
     // empty body ok
   }
 
-  const ok = await withClient((client) =>
-    promoteWorkoutToSession(client, LOCAL_SEED_USER_ID, id, status),
-  );
-  if (!ok) return NextResponse.json({ error: "Workout not found" }, { status: 404 });
-  return NextResponse.json({ ok: true, sessionPath: `/session/${id}` });
+  try {
+    const ok = await withClient((client) =>
+      promoteWorkoutToSession(client, LOCAL_SEED_USER_ID, id, status),
+    );
+    if (!ok) return NextResponse.json({ error: "Workout not found" }, { status: 404 });
+    return NextResponse.json({ ok: true, sessionPath: `/session/${id}` });
+  } catch (err) {
+    const message = err instanceof Error ? err.message : "Couldn’t open for editing";
+    return NextResponse.json({ error: message }, { status: 400 });
+  }
 }

@@ -139,6 +139,10 @@ export async function logSessionSet(
     ],
   );
 
+  if (segmentKind === "drop") {
+    await refreshCombinedRawSetText(client, input.workoutExerciseId, setNumber);
+  }
+
   return {
     setId: rows[0]!.id,
     setNumber,
@@ -166,6 +170,7 @@ export async function updateSessionSet(
 ): Promise<LogSetResult> {
   const { rows: owned } = await client.query<{
     id: string;
+    workout_exercise_id: string;
     set_number: number;
     segment_index: number;
     drop_segment: number | null;
@@ -173,7 +178,7 @@ export async function updateSessionSet(
     weight_unit: string;
     weight_kind: string;
   }>(
-    `SELECT ws.id::text, ws.set_number, ws.segment_index, ws.drop_segment,
+    `SELECT ws.id::text, ws.workout_exercise_id::text, ws.set_number, ws.segment_index, ws.drop_segment,
             ws.segment_kind::text, ws.weight_unit::text, ws.weight_kind::text
      FROM workout_sets ws
      JOIN workout_exercises we ON we.id = ws.workout_exercise_id
@@ -200,6 +205,8 @@ export async function updateSessionSet(
      WHERE id = $1::uuid`,
     [input.setId, input.weight ?? null, input.reps ?? null, unit, kind, raw],
   );
+
+  await refreshCombinedRawSetText(client, owned[0].workout_exercise_id, owned[0].set_number);
 
   return {
     setId: owned[0].id,
@@ -254,31 +261,8 @@ export async function deleteSessionSet(
     );
     await client.query(`DELETE FROM workout_sets WHERE id = $1::uuid`, [setId]);
 
-    // Compact remaining drop segment indices for this set_number
-    const { rows: remainingDrops } = await client.query<{ id: string }>(
-      `SELECT id::text FROM workout_sets
-       WHERE workout_exercise_id = $1::uuid AND set_number = $2 AND segment_index > 1
-       ORDER BY segment_index`,
-      [workoutExerciseId, deletedSetNumber],
-    );
-    if (remainingDrops.length > 0) {
-      await client.query(
-        `UPDATE workout_sets
-         SET segment_index = segment_index + 1000
-         WHERE workout_exercise_id = $1::uuid AND set_number = $2 AND segment_index > 1`,
-        [workoutExerciseId, deletedSetNumber],
-      );
-      for (let i = 0; i < remainingDrops.length; i++) {
-        await client.query(
-          `UPDATE workout_sets
-           SET segment_index = $2,
-               drop_segment = CASE WHEN segment_kind = 'drop' THEN $3 ELSE drop_segment END,
-               updated_at = now()
-           WHERE id = $1::uuid`,
-          [remainingDrops[i]!.id, i + 2, i + 1],
-        );
-      }
-    }
+    await compactExtraSegments(client, workoutExerciseId, deletedSetNumber);
+    await refreshCombinedRawSetText(client, workoutExerciseId, deletedSetNumber);
 
     return { workoutExerciseId, deletedSetNumber, deletedSegmentIndex };
   }
@@ -313,4 +297,185 @@ export async function deleteSessionSet(
   );
 
   return { workoutExerciseId, deletedSetNumber, deletedSegmentIndex };
+}
+
+/** Reattach a drop segment to another working set on the same movement. */
+export async function moveSessionDrop(
+  client: pg.PoolClient,
+  userId: string,
+  setId: string,
+  targetSetNumber: number,
+): Promise<{
+  setId: string;
+  workoutExerciseId: string;
+  fromSetNumber: number;
+  setNumber: number;
+  segmentIndex: number;
+  dropSegment: number | null;
+}> {
+  if (!Number.isInteger(targetSetNumber) || targetSetNumber < 1) {
+    throw new Error("Choose a set to attach this drop to");
+  }
+
+  const { rows: owned } = await client.query<{
+    id: string;
+    workout_exercise_id: string;
+    set_number: number;
+    segment_index: number;
+    segment_kind: string;
+  }>(
+    `SELECT ws.id::text, ws.workout_exercise_id::text, ws.set_number, ws.segment_index,
+            ws.segment_kind::text
+     FROM workout_sets ws
+     JOIN workout_exercises we ON we.id = ws.workout_exercise_id
+     JOIN workouts w ON w.id = we.workout_id
+     WHERE ws.id = $1::uuid AND w.user_id = $2::uuid
+       AND w.status IN ('in_progress', 'planned')`,
+    [setId, userId],
+  );
+  if (!owned[0]) throw new Error("Drop not found or session is not editable");
+  if (owned[0].segment_index <= 1) throw new Error("Only a drop set can be moved");
+
+  const workoutExerciseId = owned[0].workout_exercise_id;
+  const fromSetNumber = owned[0].set_number;
+  if (fromSetNumber === targetSetNumber) {
+    const { rows: current } = await client.query<{
+      segment_index: number;
+      drop_segment: number | null;
+    }>(
+      `SELECT segment_index, drop_segment FROM workout_sets WHERE id = $1::uuid`,
+      [setId],
+    );
+    return {
+      setId,
+      workoutExerciseId,
+      fromSetNumber,
+      setNumber: fromSetNumber,
+      segmentIndex: current[0]?.segment_index ?? owned[0].segment_index,
+      dropSegment: current[0]?.drop_segment ?? null,
+    };
+  }
+
+  const { rows: parentRows } = await client.query<{ n: string }>(
+    `SELECT count(*)::text AS n
+     FROM workout_sets
+     WHERE workout_exercise_id = $1::uuid AND set_number = $2 AND segment_index = 1`,
+    [workoutExerciseId, targetSetNumber],
+  );
+  if (Number(parentRows[0]?.n ?? 0) < 1) {
+    throw new Error("That set is not on this movement");
+  }
+
+  // Park the moving drop so unique (set_number, segment_index) stays free while both sets compact.
+  await client.query(
+    `UPDATE workout_sets
+     SET segment_index = segment_index + 10000, updated_at = now()
+     WHERE id = $1::uuid`,
+    [setId],
+  );
+
+  await compactExtraSegments(client, workoutExerciseId, fromSetNumber);
+
+  const { rows: nextRows } = await client.query<{ next_seg: string; next_drop: string }>(
+    `SELECT (coalesce(max(segment_index), 1) + 1)::text AS next_seg,
+            (count(*) FILTER (WHERE segment_kind = 'drop') + 1)::text AS next_drop
+     FROM workout_sets
+     WHERE workout_exercise_id = $1::uuid AND set_number = $2 AND segment_index < 10000`,
+    [workoutExerciseId, targetSetNumber],
+  );
+  const segmentIndex = Number(nextRows[0]!.next_seg);
+  const dropSegment = Number(nextRows[0]!.next_drop);
+
+  await client.query(
+    `UPDATE workout_sets
+     SET set_number = $2::smallint,
+         segment_index = $3::smallint,
+         drop_segment = CASE WHEN segment_kind = 'drop' THEN $4::smallint ELSE drop_segment END,
+         source_line = $2::int,
+         updated_at = now()
+     WHERE id = $1::uuid`,
+    [setId, targetSetNumber, segmentIndex, dropSegment],
+  );
+
+  await refreshCombinedRawSetText(client, workoutExerciseId, fromSetNumber);
+  await refreshCombinedRawSetText(client, workoutExerciseId, targetSetNumber);
+
+  return {
+    setId,
+    workoutExerciseId,
+    fromSetNumber,
+    setNumber: targetSetNumber,
+    segmentIndex,
+    dropSegment,
+  };
+}
+
+async function compactExtraSegments(
+  client: pg.PoolClient,
+  workoutExerciseId: string,
+  setNumber: number,
+) {
+  const { rows: remaining } = await client.query<{ id: string }>(
+    `SELECT id::text FROM workout_sets
+     WHERE workout_exercise_id = $1::uuid AND set_number = $2 AND segment_index > 1 AND segment_index < 10000
+     ORDER BY segment_index`,
+    [workoutExerciseId, setNumber],
+  );
+  if (remaining.length === 0) return;
+
+  await client.query(
+    `UPDATE workout_sets
+     SET segment_index = segment_index + 1000
+     WHERE workout_exercise_id = $1::uuid AND set_number = $2 AND segment_index > 1 AND segment_index < 10000`,
+    [workoutExerciseId, setNumber],
+  );
+  for (let i = 0; i < remaining.length; i++) {
+    await client.query(
+      `UPDATE workout_sets
+       SET segment_index = $2,
+           drop_segment = CASE WHEN segment_kind = 'drop' THEN $3 ELSE drop_segment END,
+           updated_at = now()
+       WHERE id = $1::uuid`,
+      [remaining[i]!.id, i + 2, i + 1],
+    );
+  }
+}
+
+async function refreshCombinedRawSetText(
+  client: pg.PoolClient,
+  workoutExerciseId: string,
+  setNumber: number,
+) {
+  const { rows } = await client.query<{
+    raw_segment_text: string;
+    weight_logged: string | null;
+    reps: string | null;
+    weight_unit: string;
+  }>(
+    `SELECT raw_segment_text, weight_logged::text, reps::text, weight_unit::text
+     FROM workout_sets
+     WHERE workout_exercise_id = $1::uuid AND set_number = $2 AND segment_index < 10000
+     ORDER BY segment_index`,
+    [workoutExerciseId, setNumber],
+  );
+  if (rows.length === 0) return;
+
+  const combined = rows
+    .map((row) => {
+      const segment = row.raw_segment_text?.trim();
+      if (segment) return segment;
+      return formatRawSetText(
+        row.weight_logged != null ? Number(row.weight_logged) : null,
+        row.reps != null ? Number(row.reps) : null,
+        row.weight_unit,
+      );
+    })
+    .join(" / ");
+
+  await client.query(
+    `UPDATE workout_sets
+     SET raw_set_text = $3, updated_at = now()
+     WHERE workout_exercise_id = $1::uuid AND set_number = $2 AND segment_index < 10000`,
+    [workoutExerciseId, setNumber, combined],
+  );
 }

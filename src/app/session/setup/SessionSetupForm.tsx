@@ -45,8 +45,14 @@ export function SessionSetupForm({
   templateId,
   exercises: initial,
   catalog: catalogProp = [],
+  defaultDate,
+  defaultStatus = "in_progress",
+  returnPath = null,
 }: {
   templateId: string;
+  defaultDate?: string;
+  defaultStatus?: "in_progress" | "planned";
+  returnPath?: string | null;
   exercises: {
     templateExerciseId: string;
     position: number;
@@ -65,8 +71,8 @@ export function SessionSetupForm({
   const router = useRouter();
   const [pending, startTransition] = useTransition();
   const [error, setError] = useState<string | null>(null);
-  const [date, setDate] = useState(todayIso());
-  const [status, setStatus] = useState<"in_progress" | "planned">("in_progress");
+  const [date, setDate] = useState(defaultDate ?? todayIso());
+  const [status, setStatus] = useState<"in_progress" | "planned">(defaultStatus);
   const [rows, setRows] = useState<Row[]>(() => initial.map(toRow));
   const [addExerciseId, setAddExerciseId] = useState(catalog[0]?.id ?? "");
   const [variantsByExercise, setVariantsByExercise] = useState<Record<string, VariantOpt[]>>(() => {
@@ -144,13 +150,17 @@ export function SessionSetupForm({
           exercisePlan,
         }),
       });
-      const data = await res.json();
+      const data = (await res.json().catch(() => ({}))) as {
+        error?: string;
+        sessionPath?: string;
+        workoutId?: string;
+      };
       if (!res.ok) {
         setError(data.error ?? "Couldn’t start — try again");
         return;
       }
       if (status === "planned") {
-        router.push("/session");
+        router.push(returnPath ?? "/session");
         router.refresh();
         return;
       }
@@ -200,7 +210,7 @@ export function SessionSetupForm({
       <div className="space-y-2">
         <div className="flex items-baseline justify-between gap-2">
           <h2 className="font-[family-name:var(--font-sora)] text-lg font-semibold text-[var(--ink)]">
-            Today’s plan
+            This day’s plan
           </h2>
           <p className="text-xs text-[var(--ink-muted)]">Add or remove before you start</p>
         </div>

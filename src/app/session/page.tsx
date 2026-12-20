@@ -59,7 +59,9 @@ export default async function SessionHubPage() {
       </div>
 
       {!result.ok ? (
-        <p className="text-sm text-[var(--ink-muted)]">Couldn’t load today’s workouts. Try refreshing.</p>
+        <p className="text-sm text-[var(--ink-muted)]">
+          Couldn’t load today’s workouts. {result.error}
+        </p>
       ) : (
         <div className="grid gap-8 lg:grid-cols-[minmax(0,1fr)_minmax(0,1.05fr)] lg:items-start lg:gap-10">
           <div className="space-y-8">

@@ -17,7 +17,7 @@ export function OpenInTrainButton({ workoutId }: { workoutId: string }) {
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ status: "in_progress" }),
       });
-      const data = await res.json();
+      const data = (await res.json().catch(() => ({}))) as { error?: string; sessionPath?: string };
       if (!res.ok) {
         setError(data.error ?? "Couldn’t open for editing");
         return;
