@@ -1,4 +1,5 @@
 import Link from "next/link";
+import { listPickerAttachments, listPickerExercises } from "@/lib/catalog/pickerCatalog";
 import { withClient } from "@/lib/db/client";
 import { LOCAL_SEED_USER_ID } from "@/lib/db/seed";
 import { tryDb } from "@/lib/db/queries";
@@ -22,27 +23,10 @@ export default async function NewWorkoutPage({
         ? `/workouts?month=${sp.date.slice(0, 7)}`
         : "/workouts";
   const catalog = await tryDb(() =>
-    withClient(async (client) => {
-      const { rows } = await client.query<{
-        id: string;
-        canonical_name: string;
-        uses: string;
-      }>(
-        `SELECT e.id::text, e.canonical_name, count(we.id)::text AS uses
-         FROM exercises e
-         LEFT JOIN workout_exercises we ON we.exercise_id = e.id
-         WHERE e.user_id = $1::uuid AND e.archived_at IS NULL
-         GROUP BY e.id, e.canonical_name
-         ORDER BY count(we.id) DESC, e.canonical_name
-         LIMIT 80`,
-        [LOCAL_SEED_USER_ID],
-      );
-      return rows.map((r) => ({
-        id: r.id,
-        name: r.canonical_name,
-        uses: Number(r.uses),
-      }));
-    }),
+    withClient(async (client) => ({
+      exercises: await listPickerExercises(client, LOCAL_SEED_USER_ID),
+      attachments: await listPickerAttachments(client, LOCAL_SEED_USER_ID),
+    })),
   );
 
   return (
@@ -62,7 +46,11 @@ export default async function NewWorkoutPage({
       {!catalog.ok ? (
         <p className="text-sm text-[var(--ink-muted)]">{catalog.error}</p>
       ) : (
-        <CreateWorkoutForm exercises={catalog.data} defaultDate={defaultDate} />
+        <CreateWorkoutForm
+          exercises={catalog.data.exercises}
+          attachments={catalog.data.attachments}
+          defaultDate={defaultDate}
+        />
       )}
     </div>
   );

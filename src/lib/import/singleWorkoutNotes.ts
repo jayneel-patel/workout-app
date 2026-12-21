@@ -3,9 +3,10 @@ import { assignWorkoutGyms } from "../catalog/gyms";
 import { applyVariantsFromImports } from "../catalog/variants";
 import { withClient, withTransaction } from "../db/client";
 import { parseNotesFile, type ParsedExerciseBlock, type ParsedSession } from "../importers/notes";
+import { sha256 } from "../validation/census";
 import { sessionBodyFingerprint } from "../validation/reconcile";
 import { isIsoDate, workoutPath } from "../workouts/paths";
-import { commitNotesFile } from "./commitNotes";
+import { commitNotesFile, rollbackImportBatch } from "./commitNotes";
 
 const MONTH_NAMES = [
   "January",
@@ -38,6 +39,7 @@ export interface SingleWorkoutPreview {
   exercises: { name: string; lines: string[] }[];
   existing: { id: string; title: string | null; status: string; sessionOrdinal: number }[];
   alreadySaved: boolean;
+  savedOn: string | null;
 }
 
 export interface SingleWorkoutCommitResult {
@@ -129,9 +131,12 @@ export async function previewSingleWorkoutNotes(
        ORDER BY session_ordinal`,
       [userId, prepared.session.isoDate, PUBLISHED],
     );
-    const saved = await client.query<{ ok: boolean }>(
-      `SELECT true AS ok FROM workouts
-       WHERE user_id = $1::uuid AND content_fingerprint = $2
+    const saved = await client.query<{ performed_on: string }>(
+      `SELECT performed_on::text
+       FROM workouts
+       WHERE user_id = $1::uuid
+         AND content_fingerprint = $2
+         AND status <> 'skipped'
        LIMIT 1`,
       [userId, fingerprint],
     );
@@ -152,21 +157,23 @@ export async function previewSingleWorkoutNotes(
         sessionOrdinal: row.session_ordinal,
       })),
       alreadySaved: Boolean(saved.rows[0]),
+      savedOn: saved.rows[0]?.performed_on ?? null,
     };
   });
 }
 
-async function deletePublishedWorkoutsOnDate(
+async function deleteWorkoutsOnDate(
   client: pg.PoolClient,
   userId: string,
   performedOn: string,
+  statuses: readonly string[],
 ): Promise<number> {
   const { rows } = await client.query<{ id: string }>(
     `SELECT id::text FROM workouts
      WHERE user_id = $1::uuid
        AND performed_on = $2::date
        AND status = ANY($3::workout_status[])`,
-    [userId, performedOn, PUBLISHED],
+    [userId, performedOn, statuses],
   );
   const ids = rows.map((r) => r.id);
   if (ids.length === 0) return 0;
@@ -184,6 +191,7 @@ async function deletePublishedWorkoutsOnDate(
   await client.query(
     `UPDATE raw_import_lines
      SET committed_set_id = NULL,
+         committed_cardio_id = NULL,
          committed_workout_exercise_id = NULL,
          updated_at = now()
      WHERE committed_workout_exercise_id IN (
@@ -194,6 +202,9 @@ async function deletePublishedWorkoutsOnDate(
        FROM workout_sets ws
        JOIN workout_exercises we ON we.id = ws.workout_exercise_id
        WHERE we.workout_id = ANY($1::uuid[])
+     )
+        OR committed_cardio_id IN (
+       SELECT id FROM cardio_entries WHERE workout_id = ANY($1::uuid[])
      )`,
     [ids],
   );
@@ -214,17 +225,29 @@ export async function commitSingleWorkoutNotes(
 ): Promise<SingleWorkoutCommitResult> {
   const preview = await previewSingleWorkoutNotes(userId, raw, fallbackDate);
   if (preview.alreadySaved) {
-    throw new Error("This notes workout is already saved");
+    throw new Error(
+      preview.savedOn && preview.savedOn !== preview.performedOn
+        ? `This notes workout is already saved on ${preview.savedOn}`
+        : "This notes workout is already saved",
+    );
   }
   if (preview.existing.length > 0 && !opts.replaceExisting) {
     throw new Error("That day already has a workout. Replace it, or keep both.");
   }
 
+  await clearDiscardedCopies(userId, preview.preparedText);
+
   const replaced = await withTransaction(async (client) => {
+    let removed = 0;
     if (opts.replaceExisting) {
-      return deletePublishedWorkoutsOnDate(client, userId, preview.performedOn);
+      removed += await deleteWorkoutsOnDate(client, userId, preview.performedOn, PUBLISHED);
     }
-    return 0;
+    // Discarded rows stay in the database and still occupy the day's first slot.
+    // Clear them when this import is becoming the day's saved workout.
+    if (opts.replaceExisting || preview.existing.length === 0) {
+      removed += await deleteWorkoutsOnDate(client, userId, preview.performedOn, ["skipped"]);
+    }
+    return removed;
   });
 
   const fileName = `single-${preview.performedOn}.txt`;
@@ -265,4 +288,28 @@ export async function commitSingleWorkoutNotes(
     title: saved.title_raw,
     replaced,
   };
+}
+
+/** A discarded import keeps its file hash and skipped row. Clear those so the same notes can be saved again. */
+async function clearDiscardedCopies(userId: string, preparedText: string): Promise<void> {
+  const fileSha = sha256(Buffer.from(preparedText, "utf8"));
+  const batchIds = await withClient(async (client) => {
+    const { rows } = await client.query<{ id: string }>(
+      `SELECT b.id::text
+       FROM import_batches b
+       WHERE b.user_id = $1::uuid
+         AND b.file_sha256 = $2
+         AND b.status <> 'rolled_back'
+         AND NOT EXISTS (
+           SELECT 1 FROM workouts w
+           WHERE w.import_batch_id = b.id
+             AND w.status <> 'skipped'
+         )`,
+      [userId, fileSha],
+    );
+    return rows.map((row) => row.id);
+  });
+  for (const batchId of batchIds) {
+    await rollbackImportBatch(batchId);
+  }
 }

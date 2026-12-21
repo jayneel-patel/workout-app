@@ -2,10 +2,11 @@
 
 import { useRouter } from "next/navigation";
 import { useEffect, useState, useTransition } from "react";
+import { SearchSelect } from "@/components/SearchSelect";
 import { newClientId } from "@/lib/id";
 import { NotesImportPanel } from "./NotesImportPanel";
 
-type CatalogExercise = { id: string; name: string; uses: number };
+type CatalogExercise = { id: string; name: string; uses: number; searchText?: string };
 type VariantRow = {
   id: string;
   name: string;
@@ -49,9 +50,11 @@ function emptyBlock(exercises: CatalogExercise[]): DraftBlock {
 
 export function CreateWorkoutForm({
   exercises,
+  attachments = [],
   defaultDate,
 }: {
   exercises: CatalogExercise[];
+  attachments?: string[];
   defaultDate: string;
 }) {
   const router = useRouter();
@@ -216,17 +219,17 @@ export function CreateWorkoutForm({
               <div className="flex flex-wrap gap-3">
                 <label className="min-w-[14rem] flex-1 space-y-1 text-sm">
                   <span className="text-[var(--ink-muted)]">Movement</span>
-                  <select
+                  <SearchSelect
+                    aria-label={`Movement ${idx + 1}`}
                     value={b.exerciseId}
-                    onChange={(e) => updateBlock(b.key, { exerciseId: e.target.value })}
-                    className="block w-full rounded-md border border-[var(--line)] bg-transparent px-3 py-2 text-[var(--ink)]"
-                  >
-                    {exercises.map((ex) => (
-                      <option key={ex.id} value={ex.id}>
-                        {ex.name}
-                      </option>
-                    ))}
-                  </select>
+                    placeholder="Search movements"
+                    options={exercises.map((ex) => ({
+                      value: ex.id,
+                      label: ex.name,
+                      searchText: ex.searchText,
+                    }))}
+                    onChange={(exerciseId) => updateBlock(b.key, { exerciseId })}
+                  />
                 </label>
                 <label className="min-w-[10rem] space-y-1 text-sm">
                   <span className="text-[var(--ink-muted)]">Weight</span>
@@ -274,20 +277,22 @@ export function CreateWorkoutForm({
               </div>
 
               {!b.customSetup ? (
-                <label className="block space-y-1 text-sm">
+                <label className="block max-w-md space-y-1 text-sm">
                   <span className="text-[var(--ink-muted)]">Variant</span>
-                  <select
+                  <SearchSelect
+                    aria-label={`Variant ${idx + 1}`}
                     value={b.variantId}
-                    onChange={(e) => updateBlock(b.key, { variantId: e.target.value })}
-                    className="block w-full max-w-md rounded-md border border-[var(--line)] bg-transparent px-3 py-2 text-[var(--ink)]"
-                  >
-                    <option value="">Default / infer from movement</option>
-                    {variants.map((v) => (
-                      <option key={v.id} value={v.id}>
-                        {v.name}
-                      </option>
-                    ))}
-                  </select>
+                    placeholder="Search setups or attachments"
+                    options={[
+                      { value: "", label: "Default / infer from movement" },
+                      ...variants.map((v) => ({
+                        value: v.id,
+                        label: v.name,
+                        searchText: [v.implement, v.angle, v.attachment].filter(Boolean).join(" "),
+                      })),
+                    ]}
+                    onChange={(variantId) => updateBlock(b.key, { variantId })}
+                  />
                 </label>
               ) : (
                 <div className="flex flex-wrap gap-3">
@@ -321,11 +326,16 @@ export function CreateWorkoutForm({
                   </label>
                   <label className="min-w-[10rem] flex-1 space-y-1 text-sm">
                     <span className="text-[var(--ink-muted)]">Attachment</span>
-                    <input
+                    <SearchSelect
+                      aria-label={`Attachment ${idx + 1}`}
                       value={b.attachment}
-                      onChange={(e) => updateBlock(b.key, { attachment: e.target.value })}
-                      placeholder="MAG Short, Rope…"
-                      className="block w-full rounded-md border border-[var(--line)] bg-transparent px-3 py-2 text-[var(--ink)]"
+                      allowCustom
+                      placeholder="Search or type an attachment"
+                      options={attachments.map((attachment) => ({
+                        value: attachment,
+                        label: attachment,
+                      }))}
+                      onChange={(attachment) => updateBlock(b.key, { attachment })}
                     />
                   </label>
                 </div>

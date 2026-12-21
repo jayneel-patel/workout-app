@@ -700,7 +700,9 @@ async function loadOrdinalFloors(client: pg.PoolClient, userId: string): Promise
 async function loadFingerprints(client: pg.PoolClient, userId: string): Promise<Set<string>> {
   const { rows } = await client.query<{ content_fingerprint: string }>(
     `SELECT content_fingerprint FROM workouts
-     WHERE user_id = $1::uuid AND content_fingerprint IS NOT NULL`,
+     WHERE user_id = $1::uuid
+       AND content_fingerprint IS NOT NULL
+       AND status <> 'skipped'`,
     [userId],
   );
   return new Set(rows.map((r) => r.content_fingerprint));

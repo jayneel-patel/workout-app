@@ -2,9 +2,10 @@
 
 import { useRouter } from "next/navigation";
 import { useEffect, useState, useTransition } from "react";
+import { SearchSelect } from "@/components/SearchSelect";
 import { newClientId } from "@/lib/id";
 
-type CatalogExercise = { id: string; name: string; uses: number };
+type CatalogExercise = { id: string; name: string; uses: number; searchText?: string };
 type VariantRow = { id: string; name: string; implement: string | null; angle: string | null };
 
 type DraftRow = {
@@ -126,32 +127,32 @@ export function NewTemplateForm({ exercises }: { exercises: CatalogExercise[] })
             <div key={row.key} className="flex flex-wrap items-end gap-3 border-t border-[var(--line)]/60 pt-4">
               <label className="space-y-1 text-sm">
                 <span className="text-[var(--ink-muted)]">#{idx + 1}</span>
-                <select
+                <SearchSelect
+                  aria-label={`Movement ${idx + 1}`}
+                  className="min-w-[12rem]"
                   value={row.exerciseId}
-                  onChange={(e) => updateRow(row.key, { exerciseId: e.target.value })}
-                  className="block min-w-[12rem] rounded-md border border-[var(--line)] bg-[var(--bg-elevated)] px-3 py-2 text-[var(--ink)]"
-                >
-                  {exercises.map((ex) => (
-                    <option key={ex.id} value={ex.id}>
-                      {ex.name}
-                    </option>
-                  ))}
-                </select>
+                  placeholder="Search movements"
+                  options={exercises.map((ex) => ({
+                    value: ex.id,
+                    label: ex.name,
+                    searchText: ex.searchText,
+                  }))}
+                  onChange={(exerciseId) => updateRow(row.key, { exerciseId })}
+                />
               </label>
               <label className="space-y-1 text-sm">
                 <span className="text-[var(--ink-muted)]">Setup</span>
-                <select
+                <SearchSelect
+                  aria-label={`Setup ${idx + 1}`}
+                  className="min-w-[10rem]"
                   value={row.variantId}
-                  onChange={(e) => updateRow(row.key, { variantId: e.target.value })}
-                  className="block min-w-[10rem] rounded-md border border-[var(--line)] bg-[var(--bg-elevated)] px-3 py-2 text-[var(--ink)]"
-                >
-                  <option value="">Any / decide later</option>
-                  {variants.map((v) => (
-                    <option key={v.id} value={v.id}>
-                      {v.name}
-                    </option>
-                  ))}
-                </select>
+                  placeholder="Search setups or attachments"
+                  options={[
+                    { value: "", label: "Any / decide later" },
+                    ...variants.map((v) => ({ value: v.id, label: v.name })),
+                  ]}
+                  onChange={(variantId) => updateRow(row.key, { variantId })}
+                />
               </label>
               <label className="space-y-1 text-sm">
                 <span className="text-[var(--ink-muted)]">Sets</span>

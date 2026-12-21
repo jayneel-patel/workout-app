@@ -12,6 +12,7 @@ type Preview = {
   exercises: { name: string; lines: string[] }[];
   existing: { id: string; title: string | null; status: string }[];
   alreadySaved: boolean;
+  savedOn: string | null;
 };
 
 export function NotesImportPanel({
@@ -121,7 +122,10 @@ export function NotesImportPanel({
           </ul>
 
           {preview.alreadySaved ? (
-            <p className="text-sm text-[var(--ink-muted)]">This notes workout is already saved.</p>
+            <p className="text-sm text-[var(--ink-muted)]">
+              This notes workout is already saved
+              {preview.savedOn ? ` on ${formatDay(preview.savedOn)}` : ""}.
+            </p>
           ) : null}
 
           {preview.existing.length > 0 && !preview.alreadySaved ? (

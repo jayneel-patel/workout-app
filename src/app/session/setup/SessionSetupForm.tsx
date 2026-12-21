@@ -2,11 +2,12 @@
 
 import { useRouter } from "next/navigation";
 import { useEffect, useState, useTransition } from "react";
+import { SearchSelect } from "@/components/SearchSelect";
 import { newClientId } from "@/lib/id";
 import { todayIso } from "@/lib/workouts/paths";
 
 type VariantOpt = { id: string; name: string };
-type CatalogExercise = { id: string; name: string; uses: number };
+type CatalogExercise = { id: string; name: string; uses: number; searchText?: string };
 
 type Row = {
   key: string;
@@ -225,22 +226,21 @@ export function SessionSetupForm({
                 <li key={ex.key} className="flex flex-wrap items-center gap-2 px-3 py-2">
                   <span className="w-5 text-xs tabular-nums text-[var(--ink-muted)]">{idx + 1}</span>
                   <p className="min-w-0 flex-1 text-sm font-medium text-[var(--ink)]">{ex.exerciseName}</p>
-                  <select
+                  <SearchSelect
+                    aria-label={`${ex.exerciseName} setup`}
+                    className="w-full max-w-[14rem] sm:w-52"
                     value={ex.variantId}
-                    onChange={(e) =>
+                    placeholder="Search setup"
+                    options={[
+                      { value: "", label: "Any setup" },
+                      ...variants.map((v) => ({ value: v.id, label: v.name })),
+                    ]}
+                    onChange={(variantId) =>
                       setRows((prev) =>
-                        prev.map((r) => (r.key === ex.key ? { ...r, variantId: e.target.value } : r)),
+                        prev.map((r) => (r.key === ex.key ? { ...r, variantId } : r)),
                       )
                     }
-                    className="h-9 max-w-[11rem] rounded-lg border border-[var(--line)] bg-[var(--control)] px-2 text-sm text-[var(--ink)]"
-                  >
-                    <option value="">Any setup</option>
-                    {variants.map((v) => (
-                      <option key={v.id} value={v.id}>
-                        {v.name}
-                      </option>
-                    ))}
-                  </select>
+                  />
                   <button
                     type="button"
                     onClick={() => removeRow(ex.key)}
@@ -255,17 +255,14 @@ export function SessionSetupForm({
         </ul>
 
         <div className="flex flex-col gap-2 sm:flex-row sm:items-center">
-          <select
+          <SearchSelect
+            aria-label="Add movement"
+            className="flex-1"
             value={addExerciseId}
-            onChange={(e) => setAddExerciseId(e.target.value)}
-            className="h-10 flex-1 rounded-lg border border-[var(--line)] bg-[var(--control)] px-3 text-sm text-[var(--ink)]"
-          >
-            {catalog.map((c) => (
-              <option key={c.id} value={c.id}>
-                {c.name}
-              </option>
-            ))}
-          </select>
+            placeholder="Search movements"
+            options={catalog.map((c) => ({ value: c.id, label: c.name, searchText: c.searchText }))}
+            onChange={setAddExerciseId}
+          />
           <button type="button" onClick={addRow} className="btn-secondary !min-h-0">
             Add to plan
           </button>

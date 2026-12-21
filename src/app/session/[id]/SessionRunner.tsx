@@ -13,6 +13,7 @@ import {
   scaleRepsForWeightChange,
   weightStepFor,
 } from "@/lib/sessions/weightScaling";
+import { SearchSelect } from "@/components/SearchSelect";
 import { InlineStepper } from "./Stepper";
 
 type SetRow = {
@@ -46,7 +47,7 @@ type ExerciseBlock = {
   sets: SetRow[];
 };
 
-type CatalogExercise = { id: string; name: string; uses: number };
+type CatalogExercise = { id: string; name: string; uses: number; searchText?: string };
 type Substitute = { exerciseId: string; exerciseName: string; uses: number; muscleGroup: string | null };
 type NextMovement = { exerciseId: string; exerciseName: string; muscleGroup: string | null; reason: string };
 type EditPair = { weight: string; reps: string };
@@ -1149,20 +1150,18 @@ export function SessionRunner({
               </h2>
               {active ? (
                 <>
-                  <select
+                  <SearchSelect
+                    aria-label={`${ex.exerciseName} setup`}
+                    className="w-full max-w-[14rem] sm:w-52"
                     value={ex.variantId ?? ""}
                     disabled={pending}
-                    aria-label={`${ex.exerciseName} setup`}
-                    onChange={(e) => changeVariant(ex.workoutExerciseId, e.target.value)}
-                    className="h-9 max-w-[12rem] rounded-lg border border-[var(--line)] bg-[var(--control)] px-2 text-sm text-[var(--ink)]"
-                  >
-                    <option value="">Any setup</option>
-                    {ex.variants.map((v) => (
-                      <option key={v.id} value={v.id}>
-                        {v.name}
-                      </option>
-                    ))}
-                  </select>
+                    placeholder="Search setup"
+                    options={[
+                      { value: "", label: "Any setup" },
+                      ...ex.variants.map((v) => ({ value: v.id, label: v.name })),
+                    ]}
+                    onChange={(variantId) => changeVariant(ex.workoutExerciseId, variantId)}
+                  />
                   <button
                     type="button"
                     disabled={pending}
@@ -1710,17 +1709,14 @@ export function SessionRunner({
 
       {active ? (
         <div className="flex flex-col gap-2 sm:flex-row sm:items-center">
-          <select
+          <SearchSelect
+            aria-label="Add movement"
+            className="flex-1"
             value={addExerciseId}
-            onChange={(e) => setAddExerciseId(e.target.value)}
-            className="h-10 flex-1 rounded-lg border border-[var(--line)] bg-[var(--control)] px-3 text-sm text-[var(--ink)]"
-          >
-            {catalog.map((c) => (
-              <option key={c.id} value={c.id}>
-                {c.name}
-              </option>
-            ))}
-          </select>
+            placeholder="Search movements"
+            options={catalog.map((c) => ({ value: c.id, label: c.name, searchText: c.searchText }))}
+            onChange={setAddExerciseId}
+          />
           <div className="flex gap-2">
             <button
               type="button"
