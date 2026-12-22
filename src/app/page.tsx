@@ -56,6 +56,9 @@ export default async function HomePage() {
         <Link href="/rotation" className="text-sm text-[var(--ink-muted)] hover:text-[var(--accent)]">
           Split
         </Link>
+        <Link href="/goals" className="text-sm text-[var(--ink-muted)] hover:text-[var(--accent)]">
+          Goals
+        </Link>
         <Link href="/import" className="text-sm text-[var(--ink-muted)] hover:text-[var(--accent)]">
           Import notes
         </Link>

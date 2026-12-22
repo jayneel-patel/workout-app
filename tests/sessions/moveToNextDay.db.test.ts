@@ -7,7 +7,7 @@ import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import pg from "pg";
 import type { PoolClient } from "pg";
 import { loadProjectEnv } from "../../src/lib/db/env";
-import { movePlannedExerciseToNextDay, moveSessionExerciseToNextDay } from "../../src/lib/sessions/moveToNextDay";
+import { moveSessionExerciseToNextDay } from "../../src/lib/sessions/moveToNextDay";
 import { startSessionFromTemplate } from "../../src/lib/sessions/startSession";
 
 loadProjectEnv();
@@ -136,15 +136,11 @@ describe.skipIf(!dbUrl)("move to next day", () => {
         performedOn: "2031-05-01",
         status: "planned",
       });
-      const first = await movePlannedExerciseToNextDay(asPool(), userId, {
-        performedOn: "2031-05-01",
-        exerciseId: exerciseA,
-      });
+      const bench = today.exercises.find((ex) => ex.exerciseId === exerciseA)!;
+      const flyMove = today.exercises.find((ex) => ex.exerciseId === exerciseB)!;
+      const first = await moveSessionExerciseToNextDay(asPool(), userId, today.workoutId, bench.workoutExerciseId);
       expect(first.ok).toBe(true);
-      const second = await movePlannedExerciseToNextDay(asPool(), userId, {
-        performedOn: "2031-05-01",
-        exerciseId: exerciseB,
-      });
+      const second = await moveSessionExerciseToNextDay(asPool(), userId, today.workoutId, flyMove.workoutExerciseId);
       expect(second.ok).toBe(true);
       if (!first.ok || !second.ok) return;
       expect(second.nextWorkoutId).toBe(first.nextWorkoutId);
@@ -163,12 +159,27 @@ describe.skipIf(!dbUrl)("move to next day", () => {
         `UPDATE workouts SET status = 'historical_unclassified' WHERE id = $1::uuid`,
         [first.nextWorkoutId],
       );
-      const fly = today.exercises.find((ex) => ex.exerciseId === exerciseB)!;
+      const later = await startSessionFromTemplate(asPool(), userId, {
+        templateId,
+        performedOn: "2031-05-03",
+        status: "in_progress",
+      });
+      await client.query(
+        `INSERT INTO workouts (
+           user_id, performed_on, session_ordinal, date_certainty, original_date_text,
+           title_raw, status, source, review_state
+         ) VALUES (
+           $1::uuid, '2031-05-04', 1, 'explicit_year', '2031-05-04',
+           'Already logged', 'historical_unclassified', 'manual', 'reviewed'
+         )`,
+        [userId],
+      );
+      const laterBench = later.exercises.find((ex) => ex.exerciseId === exerciseA)!;
       const blocked = await moveSessionExerciseToNextDay(
         asPool(),
         userId,
-        today.workoutId,
-        fly.workoutExerciseId,
+        later.workoutId,
+        laterBench.workoutExerciseId,
       );
       expect(blocked.ok).toBe(false);
     } finally {

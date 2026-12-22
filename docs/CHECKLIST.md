@@ -94,9 +94,9 @@ Legend: [x] done · [~] in progress · [ ] todo · [?] waiting on user
 - [x] Setup variety when a plan has used more than one setup
 
 ## Phase 5 — Feedback, goals, progression
-- [ ] Workout and exercise feedback
-- [ ] Fitness goals
-- [ ] Progression using `default_increment`
+- [x] Workout and exercise feedback
+- [x] Fitness goals
+- [x] Progression using `default_increment`
 
 ## Phase 6 — Nutrition and integrations
 - [ ] Daily metrics, body measurements, meals

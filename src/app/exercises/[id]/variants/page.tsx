@@ -5,6 +5,7 @@ import { resolveExerciseId, tryDb } from "@/lib/db/queries";
 import { LOCAL_SEED_USER_ID } from "@/lib/db/seed";
 import { listVariantsForExercise } from "@/lib/catalog/ensureExercise";
 import { analyticsExercisePath } from "@/lib/exercises/slugs";
+import { IncrementForm } from "./IncrementForm";
 import { VariantEditor } from "./VariantEditor";
 
 export const dynamic = "force-dynamic";
@@ -18,7 +19,17 @@ export default async function ExerciseVariantsPage({ params }: { params: Promise
   const { id, canonicalName } = resolved.data;
 
   const variants = await tryDb(() =>
-    withClient((client) => listVariantsForExercise(client, LOCAL_SEED_USER_ID, id)),
+    withClient(async (client) => {
+      const list = await listVariantsForExercise(client, LOCAL_SEED_USER_ID, id);
+      const { rows } = await client.query<{ default_increment: string | null }>(
+        `SELECT default_increment::text FROM exercises WHERE id = $1::uuid AND user_id = $2::uuid`,
+        [id, LOCAL_SEED_USER_ID],
+      );
+      return {
+        list,
+        increment: rows[0]?.default_increment != null ? Number(rows[0].default_increment) : null,
+      };
+    }),
   );
 
   return (
@@ -40,10 +51,15 @@ export default async function ExerciseVariantsPage({ params }: { params: Promise
 
       {!variants.ok ? (
         <p className="text-sm text-[var(--ink-muted)]">{variants.error}</p>
-      ) : variants.data.length === 0 ? (
-        <p className="text-sm text-[var(--ink-muted)]">No setups yet — they appear when you log this lift.</p>
       ) : (
-        <VariantEditor exerciseId={id} variants={variants.data} />
+        <>
+          <IncrementForm exerciseId={id} initial={variants.data.increment} />
+          {variants.data.list.length === 0 ? (
+            <p className="text-sm text-[var(--ink-muted)]">No setups yet — they appear when you log this lift.</p>
+          ) : (
+            <VariantEditor exerciseId={id} variants={variants.data.list} />
+          )}
+        </>
       )}
     </div>
   );

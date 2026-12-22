@@ -3,6 +3,7 @@ import { withTransaction } from "@/lib/db/client";
 import { LOCAL_SEED_USER_ID } from "@/lib/db/seed";
 import { tryDb } from "@/lib/db/queries";
 import { formatDay } from "@/lib/format/date";
+import { ensureActiveRotation } from "@/lib/rotations/rotations";
 import { healEmptySessionsForUser } from "@/lib/sessions/startSession";
 import { suggestTodayTemplate } from "@/lib/sessions/suggestToday";
 import { listTemplates } from "@/lib/templates/templates";
@@ -19,6 +20,7 @@ export default async function SessionHubPage() {
       await healEmptySessionsForUser(client, LOCAL_SEED_USER_ID);
       const templates = await listTemplates(client, LOCAL_SEED_USER_ID);
       const suggestion = await suggestTodayTemplate(client, LOCAL_SEED_USER_ID);
+      const rotation = await ensureActiveRotation(client, LOCAL_SEED_USER_ID);
       const { rows: active } = await client.query<{
         id: string;
         title_raw: string | null;
@@ -36,13 +38,14 @@ export default async function SessionHubPage() {
          LIMIT 20`,
         [LOCAL_SEED_USER_ID],
       );
-      return { templates, active, suggestion };
+      return { templates, active, suggestion, rotation };
     }),
   );
 
   const inProgress = result.ok ? result.data.active.filter((w) => w.status === "in_progress") : [];
   const planned = result.ok ? result.data.active.filter((w) => w.status === "planned") : [];
   const suggestion = result.ok ? result.data.suggestion : null;
+  const rotation = result.ok ? result.data.rotation : null;
   const suggestionAlreadyQueued =
     !!suggestion &&
     [...inProgress, ...planned].some(
@@ -65,6 +68,43 @@ export default async function SessionHubPage() {
       ) : (
         <div className="grid gap-8 lg:grid-cols-[minmax(0,1fr)_minmax(0,1.05fr)] lg:items-start lg:gap-10">
           <div className="space-y-8">
+            {rotation?.week.length ? (
+              <section className="space-y-3">
+                <div className="flex flex-wrap items-baseline justify-between gap-2">
+                  <h2 className="font-[family-name:var(--font-sora)] text-lg font-semibold tracking-tight text-[var(--ink)]">
+                    This week
+                  </h2>
+                  <Link href="/rotation" className="text-sm text-[var(--accent)] hover:underline">
+                    Open split
+                  </Link>
+                </div>
+                <ul className="surface divide-y divide-[var(--line)] overflow-hidden">
+                  {rotation.week.map((day) => (
+                    <li key={day.date} className="flex flex-wrap items-center justify-between gap-3 px-4 py-3">
+                      <div className="min-w-0">
+                        <p className="text-sm font-medium text-[var(--ink)]">
+                          {day.weekdayName}
+                          {day.isToday ? " · Today" : ""}
+                        </p>
+                        <p className="text-xs text-[var(--ink-muted)]">
+                          {day.label}
+                          {day.done ? " · Logged" : day.templateName && day.templateName !== day.label ? ` · ${day.templateName}` : ""}
+                        </p>
+                      </div>
+                      {day.templateId && !day.done ? (
+                        <StartSessionButton
+                          templateId={day.templateId}
+                          date={day.date}
+                          variety
+                          label={day.isToday ? "Pull into today" : "Pull"}
+                        />
+                      ) : null}
+                    </li>
+                  ))}
+                </ul>
+              </section>
+            ) : null}
+
             {suggestion && !suggestionAlreadyQueued ? (
               <section className="surface space-y-4 p-5 lg:p-6">
                 <p className="text-[11px] font-medium uppercase tracking-[0.14em] text-[var(--ink-muted)]">

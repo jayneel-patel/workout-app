@@ -17,7 +17,7 @@ export async function POST(
     if (!result.ok) return NextResponse.json({ error: result.error }, { status: 400 });
     return NextResponse.json(result);
   } catch (err) {
-    const message = err instanceof Error ? err.message : "Could not move that move";
+    const message = err instanceof Error ? err.message : "Could not move that movement";
     return NextResponse.json({ error: message }, { status: 400 });
   }
 }

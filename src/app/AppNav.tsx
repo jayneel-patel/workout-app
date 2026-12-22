@@ -13,6 +13,7 @@ const PRIMARY = [
 
 const MORE = [
   { href: "/rotation", label: "Split" },
+  { href: "/goals", label: "Goals" },
   { href: "/workouts/new", label: "Log workout" },
   { href: "/exercises", label: "Exercises" },
   { href: "/import", label: "Import notes" },

@@ -44,7 +44,9 @@ export async function suggestFirstSet(
   const snapshot = await getUserHistorySnapshot(client, userId, since);
   const { hit, match } = lookupCachedHistory(snapshot, opts.exerciseId, opts.variantId);
   if (hit && match !== "none") {
-    return suggestionFromCachedHit(opts.exerciseId, opts.variantId ?? null, hit, match);
+    const baseSuggestion = suggestionFromCachedHit(opts.exerciseId, opts.variantId ?? null, hit, match);
+    const { applyIncrementProgression } = await import("./progression");
+    return applyIncrementProgression(client, userId, baseSuggestion);
   }
 
   const onboarding = await onboardingFallback(client, userId, opts.exerciseId, opts.exerciseName);

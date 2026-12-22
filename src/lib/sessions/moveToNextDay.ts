@@ -123,7 +123,7 @@ async function placeOnNextDay(
   };
 }
 
-/** Remove a move from today's plan and put it on the next day's draft. */
+/** Remove a movement from today's workout draft and put it on the next day's draft. */
 export async function moveSessionExerciseToNextDay(
   client: pg.PoolClient,
   userId: string,
@@ -150,7 +150,15 @@ export async function moveSessionExerciseToNextDay(
   if (!row) return { ok: false, error: "Exercise not found in this session" };
   if (row.skipped_at) return { ok: false, error: "Already removed" };
   if (row.editing_from_status) {
-    return { ok: false, error: "Finish or cancel this history edit before moving a move to the next day." };
+    return { ok: false, error: "Finish or cancel this history edit before moving a movement to the next day." };
+  }
+
+  const { rows: setRows } = await client.query<{ n: string }>(
+    `SELECT count(*)::text AS n FROM workout_sets WHERE workout_exercise_id = $1::uuid`,
+    [workoutExerciseId],
+  );
+  if (Number(setRows[0]?.n ?? 0) > 0) {
+    return { ok: false, error: "This movement already has sets logged. Remove those sets first if you still want it tomorrow." };
   }
 
   const placed = await placeOnNextDay(
@@ -171,29 +179,4 @@ export async function moveSessionExerciseToNextDay(
   );
   if (!skipped.ok) return skipped;
   return placed;
-}
-
-/** From a day plan that is not started yet: add the move to the next day's draft. */
-export async function movePlannedExerciseToNextDay(
-  client: pg.PoolClient,
-  userId: string,
-  opts: { performedOn: string; exerciseId: string; variantId?: string | null },
-): Promise<MoveToNextDayResult> {
-  if (!/^\d{4}-\d{2}-\d{2}$/.test(opts.performedOn)) {
-    return { ok: false, error: "Choose a date for this plan" };
-  }
-  const { rows } = await client.query<{ name: string }>(
-    `SELECT canonical_name AS name FROM exercises
-     WHERE id = $1::uuid AND user_id = $2::uuid AND archived_at IS NULL`,
-    [opts.exerciseId, userId],
-  );
-  if (!rows[0]) return { ok: false, error: "Exercise not found" };
-
-  return placeOnNextDay(
-    client,
-    userId,
-    opts.performedOn,
-    opts.exerciseId,
-    opts.variantId ?? null,
-  );
 }

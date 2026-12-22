@@ -36,6 +36,11 @@ export default async function AnalyticsPage({
     <div className="space-y-10">
       <div className="space-y-2">
         <h1 className="page-title text-3xl lg:text-4xl">Progress</h1>
+        <p className="text-sm">
+          <Link href="/goals" className="text-[var(--accent)] hover:underline">
+            Goals
+          </Link>
+        </p>
         <p className="page-lede text-sm lg:text-base">
           Strength and volume over time. Defaults to 2025 onward — switch to All history if you want older imports.
         </p>

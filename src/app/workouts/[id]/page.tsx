@@ -115,6 +115,9 @@ export default async function WorkoutDetailPage({ params }: { params: Promise<{ 
           {w.gymName ? ` · ${w.gymName}` : ""}
         </p>
         <OpenInTrainButton workoutId={w.id} />
+        <Link href={`/session/${w.id}/feedback`} className="inline-block text-sm text-[var(--accent)] hover:underline">
+          How it felt
+        </Link>
       </div>
 
       <div className="space-y-4">

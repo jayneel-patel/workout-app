@@ -550,7 +550,7 @@ export function SessionRunner({
         alreadyOnNextDay?: boolean;
       };
       if (!res.ok || !data.nextDate || !data.sessionPath) {
-        setError(data.error ?? "Couldn’t move that move to the next day");
+        setError(data.error ?? "Couldn’t move that movement to the next day");
         return;
       }
       setExercises((prev) => prev.filter((ex) => ex.workoutExerciseId !== workoutExerciseId));
@@ -979,12 +979,12 @@ export function SessionRunner({
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({}),
       });
-      const data = await res.json();
+      const data = (await res.json()) as { error?: string; editing?: boolean };
       if (!res.ok) {
         setError(data.error ?? "Failed to publish");
         return;
       }
-      router.push("/session");
+      router.push(data.editing ? "/session" : `/session/${workoutId}/feedback`);
       router.refresh();
     });
   }
@@ -1204,6 +1204,16 @@ export function SessionRunner({
                   >
                     Remove
                   </button>
+                  {canMoveToNextDay && ex.sets.length === 0 ? (
+                    <button
+                      type="button"
+                      disabled={pending}
+                      onClick={() => moveToNextDay(ex.workoutExerciseId, ex.exerciseName)}
+                      className="h-9 px-2 text-sm text-[var(--accent)] hover:underline disabled:opacity-60"
+                    >
+                      Move to next day
+                    </button>
+                  ) : null}
                 </>
               ) : ex.variantName ? (
                 <span className="text-sm text-[var(--ink-muted)]">{ex.variantName}</span>
@@ -1255,7 +1265,7 @@ export function SessionRunner({
                   >
                     Remove
                   </button>
-                  {canMoveToNextDay ? (
+                  {canMoveToNextDay && ex.sets.length === 0 ? (
                     <button
                       type="button"
                       disabled={pending}

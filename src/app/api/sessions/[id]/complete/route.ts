@@ -19,7 +19,7 @@ export async function POST(req: Request, ctx: { params: Promise<{ id: string }> 
   }
 
   try {
-    const resolved = await withTransaction(async (client) => {
+    const result = await withTransaction(async (client) => {
       const { rows } = await client.query<{ editing_from_status: string | null }>(
         `SELECT editing_from_status::text
          FROM workouts
@@ -31,12 +31,12 @@ export async function POST(req: Request, ctx: { params: Promise<{ id: string }> 
       if (published && !editing) {
         await advanceRotationAfterPublish(client, LOCAL_SEED_USER_ID, id, published);
       }
-      return published;
+      return { published, editing };
     });
-    if (!resolved) {
+    if (!result.published) {
       return NextResponse.json({ error: "Session not found or not active" }, { status: 404 });
     }
-    return NextResponse.json({ ok: true, status: resolved });
+    return NextResponse.json({ ok: true, status: result.published, editing: result.editing });
   } catch (err) {
     const message = err instanceof Error ? err.message : "Couldn’t publish";
     return NextResponse.json({ error: message }, { status: 400 });
