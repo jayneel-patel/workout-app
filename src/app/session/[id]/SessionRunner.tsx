@@ -14,6 +14,7 @@ import {
   weightStepFor,
 } from "@/lib/sessions/weightScaling";
 import { SearchSelect } from "@/components/SearchSelect";
+import { formatDay } from "@/lib/format/date";
 import { InlineStepper } from "./Stepper";
 
 type SetRow = {
@@ -202,6 +203,10 @@ export function SessionRunner({
   const [skipTarget, setSkipTarget] = useState<string | null>(null);
   const [skipReason, setSkipReason] = useState<string>(SKIP_REASONS[0].id);
   const [substitutes, setSubstitutes] = useState<Substitute[] | null>(null);
+  const [movedNotice, setMovedNotice] = useState<{ name: string; nextDate: string; sessionPath: string } | null>(
+    null,
+  );
+  const canMoveToNextDay = !editingFromStatus;
   const [addExerciseId, setAddExerciseId] = useState(catalog[0]?.id ?? "");
 
   // Inline dropset composer: drops attach to one parent set, never a running drop count.
@@ -528,6 +533,31 @@ export function SessionRunner({
       setSkipTarget(null);
       if (dropTarget?.workoutExerciseId === workoutExerciseId) setDropTarget(null);
       setSubstitutes(data.substitutes ?? []);
+      setMovedNotice(null);
+    });
+  }
+
+  function moveToNextDay(workoutExerciseId: string, exerciseName: string) {
+    setError(null);
+    startTransition(async () => {
+      const res = await fetch(`/api/sessions/${workoutId}/exercises/${workoutExerciseId}/move-next`, {
+        method: "POST",
+      });
+      const data = (await res.json()) as {
+        error?: string;
+        nextDate?: string;
+        sessionPath?: string;
+        alreadyOnNextDay?: boolean;
+      };
+      if (!res.ok || !data.nextDate || !data.sessionPath) {
+        setError(data.error ?? "Couldn’t move that move to the next day");
+        return;
+      }
+      setExercises((prev) => prev.filter((ex) => ex.workoutExerciseId !== workoutExerciseId));
+      setSkipTarget(null);
+      setSubstitutes(null);
+      if (dropTarget?.workoutExerciseId === workoutExerciseId) setDropTarget(null);
+      setMovedNotice({ name: exerciseName, nextDate: data.nextDate, sessionPath: data.sessionPath });
     });
   }
 
@@ -1216,7 +1246,7 @@ export function SessionRunner({
                     </button>
                   ))}
                 </div>
-                <div className="flex gap-2">
+                <div className="flex flex-wrap gap-2">
                   <button
                     type="button"
                     disabled={pending}
@@ -1225,6 +1255,16 @@ export function SessionRunner({
                   >
                     Remove
                   </button>
+                  {canMoveToNextDay ? (
+                    <button
+                      type="button"
+                      disabled={pending}
+                      onClick={() => moveToNextDay(ex.workoutExerciseId, ex.exerciseName)}
+                      className="btn-secondary !min-h-0 !px-3 !py-2 text-sm disabled:opacity-60"
+                    >
+                      Move to next day
+                    </button>
+                  ) : null}
                   <button type="button" onClick={() => setSkipTarget(null)} className="btn-secondary !min-h-0 !px-3 !py-2 text-sm">
                     Cancel
                   </button>
@@ -1641,6 +1681,17 @@ export function SessionRunner({
           </section>
         );
       })}
+
+      {movedNotice ? (
+        <div className="surface space-y-2 p-3">
+          <p className="text-sm text-[var(--ink)]">
+            {movedNotice.name} is on the {formatDay(movedNotice.nextDate)} draft.
+          </p>
+          <a href={movedNotice.sessionPath} className="text-sm text-[var(--accent)] hover:underline">
+            Open next day draft
+          </a>
+        </div>
+      ) : null}
 
       {substitutes && substitutes.length > 0 ? (
         <div className="surface space-y-2 p-3">

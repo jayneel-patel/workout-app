@@ -33,7 +33,7 @@ export interface TodaySuggestion {
   /** PPL bucket when rotation fallback was used */
   dueDay: PplDay | null;
   recentTitles: string[];
-  source: "style" | "weekday" | "rotation";
+  source: "style" | "weekday" | "rotation" | "split";
   asOf: string;
 }
 
@@ -130,6 +130,22 @@ export async function suggestTodayTemplate(
 
   const timeZone = prefRows[0]?.timezone?.trim() || DEFAULT_USER_TIMEZONE;
   const asOf = opts?.asOf && /^\d{4}-\d{2}-\d{2}$/.test(opts.asOf) ? opts.asOf : todayIso(timeZone);
+
+  const { ensureActiveRotation } = await import("../rotations/rotations");
+  const activeSplit = await ensureActiveRotation(client, userId, { asOf });
+  if (activeSplit?.today && !activeSplit.today.alreadyLogged) {
+    const label = activeSplit.today.templateName ?? activeSplit.today.label;
+    return {
+      templateId: activeSplit.today.templateId,
+      templateName: label,
+      reason: activeSplit.today.reason,
+      dueDay: /cardio/i.test(activeSplit.today.label) ? "Cardio" : null,
+      recentTitles: [],
+      source: "split",
+      asOf,
+    };
+  }
+  if (activeSplit?.today?.alreadyLogged) return null;
   const style = resolveSessionTitleStyle(prefRows[0]?.preferences, {
     isSeedUser: userId === LOCAL_SEED_USER_ID,
   });

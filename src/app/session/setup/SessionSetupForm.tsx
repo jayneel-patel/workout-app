@@ -3,6 +3,7 @@
 import { useRouter } from "next/navigation";
 import { useEffect, useState, useTransition } from "react";
 import { SearchSelect } from "@/components/SearchSelect";
+import { formatDay } from "@/lib/format/date";
 import { newClientId } from "@/lib/id";
 import { todayIso } from "@/lib/workouts/paths";
 
@@ -49,11 +50,13 @@ export function SessionSetupForm({
   defaultDate,
   defaultStatus = "in_progress",
   returnPath = null,
+  setupNote = null,
 }: {
   templateId: string;
   defaultDate?: string;
   defaultStatus?: "in_progress" | "planned";
   returnPath?: string | null;
+  setupNote?: string | null;
   exercises: {
     templateExerciseId: string;
     position: number;
@@ -76,6 +79,7 @@ export function SessionSetupForm({
   const [status, setStatus] = useState<"in_progress" | "planned">(defaultStatus);
   const [rows, setRows] = useState<Row[]>(() => initial.map(toRow));
   const [addExerciseId, setAddExerciseId] = useState(catalog[0]?.id ?? "");
+  const [movedNotice, setMovedNotice] = useState<string | null>(null);
   const [variantsByExercise, setVariantsByExercise] = useState<Record<string, VariantOpt[]>>(() => {
     const init: Record<string, VariantOpt[]> = {};
     for (const ex of initial) init[ex.exerciseId] = ex.variants;
@@ -100,6 +104,29 @@ export function SessionSetupForm({
 
   function removeRow(key: string) {
     setRows((prev) => prev.filter((r) => r.key !== key));
+    setMovedNotice(null);
+  }
+
+  function moveRowToNextDay(row: Row) {
+    setError(null);
+    startTransition(async () => {
+      const res = await fetch("/api/sessions/move-exercise", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          performedOn: date,
+          exerciseId: row.exerciseId,
+          variantId: row.variantId || null,
+        }),
+      });
+      const data = (await res.json()) as { error?: string; nextDate?: string };
+      if (!res.ok || !data.nextDate) {
+        setError(data.error ?? "Couldn’t move that move to the next day");
+        return;
+      }
+      setRows((prev) => prev.filter((r) => r.key !== row.key));
+      setMovedNotice(`${row.exerciseName} is on the ${formatDay(data.nextDate)} draft.`);
+    });
   }
 
   function addRow() {
@@ -172,6 +199,11 @@ export function SessionSetupForm({
 
   return (
     <div className="space-y-6">
+      {setupNote ? (
+        <p className="rounded-[var(--radius)] bg-[var(--accent-soft)] px-4 py-3 text-sm text-[var(--accent-deep)]">
+          {setupNote}
+        </p>
+      ) : null}
       <div className="flex flex-wrap items-end gap-3">
         <label className="space-y-1.5 text-sm">
           <span className="text-[var(--ink-muted)]">Date</span>
@@ -248,6 +280,14 @@ export function SessionSetupForm({
                   >
                     Remove
                   </button>
+                  <button
+                    type="button"
+                    disabled={pending}
+                    onClick={() => moveRowToNextDay(ex)}
+                    className="h-9 px-2 text-sm text-[var(--accent)] hover:underline disabled:opacity-60"
+                  >
+                    Move to next day
+                  </button>
                 </li>
               );
             })
@@ -269,6 +309,7 @@ export function SessionSetupForm({
         </div>
       </div>
 
+      {movedNotice ? <p className="text-sm text-[var(--ink)]">{movedNotice}</p> : null}
       {error ? <p className="text-sm text-[var(--danger)]">{error}</p> : null}
 
       <button

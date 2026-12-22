@@ -1,5 +1,5 @@
 import Link from "next/link";
-import { withClient } from "@/lib/db/client";
+import { withTransaction } from "@/lib/db/client";
 import { LOCAL_SEED_USER_ID } from "@/lib/db/seed";
 import { tryDb } from "@/lib/db/queries";
 import { formatDay } from "@/lib/format/date";
@@ -14,7 +14,7 @@ export const dynamic = "force-dynamic";
 
 export default async function SessionHubPage() {
   const result = await tryDb(() =>
-    withClient(async (client) => {
+    withTransaction(async (client) => {
       // Any-day safety net: fill planned/in_progress rows that somehow have 0 exercises.
       await healEmptySessionsForUser(client, LOCAL_SEED_USER_ID);
       const templates = await listTemplates(client, LOCAL_SEED_USER_ID);
@@ -68,11 +68,13 @@ export default async function SessionHubPage() {
             {suggestion && !suggestionAlreadyQueued ? (
               <section className="surface space-y-4 p-5 lg:p-6">
                 <p className="text-[11px] font-medium uppercase tracking-[0.14em] text-[var(--ink-muted)]">
-                  {suggestion.source === "style"
-                    ? "Predicted from your training"
-                    : suggestion.source === "weekday"
-                      ? `Usual ${suggestion.asOf ? isoWeekdayName(suggestion.asOf) : "day"}`
-                      : "Suggested next"}
+                  {suggestion.source === "split"
+                    ? "From your split"
+                    : suggestion.source === "style"
+                      ? "Predicted from your training"
+                      : suggestion.source === "weekday"
+                        ? `Usual ${suggestion.asOf ? isoWeekdayName(suggestion.asOf) : "day"}`
+                        : "Suggested next"}
                 </p>
                 <div className="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
                   <div className="min-w-0">
@@ -82,7 +84,7 @@ export default async function SessionHubPage() {
                     <p className="mt-1.5 text-sm text-[var(--ink-muted)]">{suggestion.reason}</p>
                   </div>
                   {suggestion.templateId ? (
-                    <StartSessionButton templateId={suggestion.templateId} />
+                    <StartSessionButton templateId={suggestion.templateId} variety={suggestion.source === "split"} />
                   ) : (
                     <div className="flex shrink-0 flex-wrap gap-2">
                       <Link href="/workouts/new" className="btn-primary">
@@ -166,9 +168,14 @@ export default async function SessionHubPage() {
               <h2 className="font-[family-name:var(--font-sora)] text-lg font-semibold tracking-tight text-[var(--ink)]">
                 Or pick a plan
               </h2>
-              <Link href="/templates" className="text-sm text-[var(--accent)] hover:underline">
-                Manage plans
-              </Link>
+              <div className="flex flex-wrap gap-3">
+                <Link href="/rotation" className="text-sm text-[var(--accent)] hover:underline">
+                  Split
+                </Link>
+                <Link href="/templates" className="text-sm text-[var(--accent)] hover:underline">
+                  Manage plans
+                </Link>
+              </div>
             </div>
             {result.data.templates.length === 0 ? (
               <p className="text-sm text-[var(--ink-muted)]">

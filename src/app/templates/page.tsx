@@ -35,6 +35,9 @@ export default async function TemplatesPage({
             New plan
           </Link>
           <SeedTemplatesButton />
+          <Link href="/rotation" className="btn-secondary">
+            Split
+          </Link>
           <Link href="/session" className="btn-secondary">
             Train today
           </Link>

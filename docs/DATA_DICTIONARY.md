@@ -324,8 +324,8 @@ All are `OBS` unless noted; every one has `id uuid`, `user_id uuid`, timestamps.
 |---|---|---|
 | `workout_templates` | 3 | `name` text Y · `muscle_groups` enum[] Y · `notes` text N |
 | `workout_template_exercises` | 3 | `template_id` Y · `exercise_id` Y · `variant_id` N · `position` smallint Y · `default_sets` smallint N · `target_reps_min/max` smallint N · `rest_seconds` int N · null target = no target set (never defaulted) |
-| `training_rotations` | 4 | `name` Y · `is_active` boolean Y · `frequency_rules` jsonb Y(`{}`) · `modified_workout_rule` enum Y (configurable behaviour for modified sessions) |
-| `training_rotation_steps` | 4 | `rotation_id` Y · `template_id` Y · `position` smallint Y · unique (rotation, position) |
+| `training_rotations` | 4 | `name` Y · `is_active` boolean Y · `frequency_rules` jsonb Y(`{}`) · `modified_workout_rule` enum Y (`advance`/`repeat`) · `current_position` smallint Y · `cycle_count` int Y. One active rotation per user. |
+| `training_rotation_steps` | 4 | `rotation_id` Y · `template_id` Y · `position` smallint Y · `weekday` smallint N (0=Sun) · unique (rotation, position) |
 | `workout_feedback` | 5 | `workout_id` Y · `difficulty` enum (`easy`,`moderate`,`hard`,`extremely_difficult`,`failed_prescribed_reps`) N · `session_rpe` numeric(3,1) N · `fatigue` smallint N · `pain_level` enum (`none`,`minor_discomfort`,`significant_pain`) N · `notes` text N · null = not reported |
 | `exercise_feedback` | 5 | `workout_exercise_id` Y (feedback attaches **only** to an exercise actually performed) · same difficulty/pain/RPE/RIR/notes fields · cardio/supplemental feedback cannot be linked to an unrelated lift (FK + check) |
 | `fitness_goals` | 5 | `goal_type` enum Y · `exercise_id` C (required for lift goals) · `variant_id` N · `target_value` numeric Y · `target_unit` enum Y · `target_reps` smallint N · `start_value` numeric N (observed at creation, from data) · `target_date` date N · `status` enum Y · projections are **derived**, not stored as facts (`projected_*_estimated` + `confidence` in a cache table) |

@@ -5,6 +5,7 @@ import { withClient } from "@/lib/db/client";
 import { LOCAL_SEED_USER_ID } from "@/lib/db/seed";
 import { tryDb } from "@/lib/db/queries";
 import { listVariantsForExercise } from "@/lib/catalog/ensureExercise";
+import { suggestRotationVariety } from "@/lib/rotations/variety";
 import { getTemplate } from "@/lib/templates/templates";
 import { isIsoDate, todayIso } from "@/lib/workouts/paths";
 import { SessionSetupForm } from "./SessionSetupForm";
@@ -20,6 +21,7 @@ export default async function SessionSetupPage({
     status?: string;
     from?: string;
     month?: string;
+    variety?: string;
   }>;
 }) {
   const sp = await searchParams;
@@ -27,6 +29,7 @@ export default async function SessionSetupPage({
   if (!templateId) notFound();
   const defaultDate = sp.date && isIsoDate(sp.date) ? sp.date : todayIso();
   const defaultStatus = sp.status === "planned" ? "planned" : "in_progress";
+  const useVariety = sp.variety === "1";
   const returnPath =
     sp.from === "calendar"
       ? `/workouts?month=${sp.month && /^\d{4}-\d{2}$/.test(sp.month) ? sp.month : defaultDate.slice(0, 7)}`
@@ -44,9 +47,13 @@ export default async function SessionSetupPage({
         if (variants[ex.exerciseId]) continue;
         variants[ex.exerciseId] = await listVariantsForExercise(client, LOCAL_SEED_USER_ID, ex.exerciseId);
       }
+      const variety = useVariety
+        ? await suggestRotationVariety(client, LOCAL_SEED_USER_ID, template.id, template.name)
+        : [];
       return {
         template,
         variants,
+        variety,
         catalog: await listPickerExercises(client, LOCAL_SEED_USER_ID),
       };
     }),
@@ -57,7 +64,15 @@ export default async function SessionSetupPage({
   }
   if (!result.data) notFound();
 
-  const { template, variants, catalog } = result.data;
+  const { template, variants, catalog, variety } = result.data;
+  const varietyByExercise = new Map(variety.map((choice) => [choice.exerciseId, choice]));
+  const varietyNotes = variety
+    .filter((choice) => template.exercises.some((ex) => ex.exerciseId === choice.exerciseId))
+    .map((choice) =>
+      choice.previousVariantName
+        ? `${choice.variantName} instead of ${choice.previousVariantName}`
+        : choice.variantName,
+    );
 
   return (
     <div className="space-y-8">
@@ -83,18 +98,28 @@ export default async function SessionSetupPage({
         defaultStatus={defaultStatus}
         returnPath={returnPath}
         catalog={catalog}
-        exercises={template.exercises.map((ex) => ({
-          templateExerciseId: ex.id,
-          position: ex.position,
-          exerciseId: ex.exerciseId,
-          exerciseName: ex.exerciseName,
-          variantId: ex.variantId,
-          variantName: ex.variantName,
-          variants: variants[ex.exerciseId] ?? [],
-          defaultSets: ex.defaultSets,
-          targetRepsMin: ex.targetRepsMin,
-          targetRepsMax: ex.targetRepsMax,
-        }))}
+        setupNote={
+          varietyNotes.length
+            ? `This pull rotates setups you have used before: ${varietyNotes.slice(0, 3).join("; ")}.`
+            : null
+        }
+        exercises={template.exercises.map((ex) => {
+          const choice = varietyByExercise.get(ex.exerciseId);
+          const variantId = choice?.variantId ?? ex.variantId;
+          const variantName = choice?.variantName ?? ex.variantName;
+          return {
+            templateExerciseId: ex.id,
+            position: ex.position,
+            exerciseId: ex.exerciseId,
+            exerciseName: ex.exerciseName,
+            variantId,
+            variantName,
+            variants: variants[ex.exerciseId] ?? [],
+            defaultSets: ex.defaultSets,
+            targetRepsMin: ex.targetRepsMin,
+            targetRepsMax: ex.targetRepsMax,
+          };
+        })}
       />
     </div>
   );

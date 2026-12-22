@@ -89,9 +89,20 @@ Legend: [x] done · [~] in progress · [ ] todo · [?] waiting on user
 - [ ] Continue collecting unnamed UX issues into `UX_FEEDBACK.md`
 
 ## Phase 4 — Rotations / “what today” board
-- [ ] Formal `training_rotations` / steps (data dictionary) — **blocked until UX pass further accepted**
-- [ ] Kanban-style pull into daily workout
-- [ ] Richer multi-week setup variety
+- [x] Formal `training_rotations` / steps (`014_phase4_rotations.sql`)
+- [x] Week board with pull into a day plan (`/rotation`, Train “From your split”)
+- [x] Setup variety when a plan has used more than one setup
 
-## Phase 5–7
-Not started (feedback/goals, nutrition — see `docs/ROADMAP_BACKBURNER.md`). Resume via **`docs/PROGRESS.md`**.
+## Phase 5 — Feedback, goals, progression
+- [ ] Workout and exercise feedback
+- [ ] Fitness goals
+- [ ] Progression using `default_increment`
+
+## Phase 6 — Nutrition and integrations
+- [ ] Daily metrics, body measurements, meals
+- [ ] TDEE / calorie targets
+- [ ] MyFitnessPal and Apple Health imports
+
+## Accounts
+- [ ] Login, profiles, and per-user data so other people can use the app
+- Schema already keys rows by `user_id`. The UI still uses the seed profile.

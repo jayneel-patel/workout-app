@@ -53,6 +53,9 @@ export default async function HomePage() {
         <Link href="/templates" className="text-sm font-medium text-[var(--ink)] hover:text-[var(--accent)]">
           Plans
         </Link>
+        <Link href="/rotation" className="text-sm text-[var(--ink-muted)] hover:text-[var(--accent)]">
+          Split
+        </Link>
         <Link href="/import" className="text-sm text-[var(--ink-muted)] hover:text-[var(--accent)]">
           Import notes
         </Link>

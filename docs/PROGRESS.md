@@ -1,30 +1,29 @@
 # Progress handoff
 
-**Updated:** 2026-12-08 (late — first UX remediation cook pass)  
-**Phase:** 3 features shipped · **UX remediation started** · still not product-accepted · no Phase 4 yet  
+**Updated:** 2026-12-21  
+**Phase:** 4 rotations started locally · accounts still later  
 **Local DB:** Docker Postgres `localhost:5433` · seed user `00000000-0000-4000-8000-000000000001`
 
-**Critical:** Read [`docs/UX_FEEDBACK.md`](UX_FEEDBACK.md) before adding features.  
-User observation: app feels unusable, complicated, ugly, unintuitive; import/onboarding poor; internals leak into UI; not iPhone-friendly.
+**Local migrate:** `014_phase4_rotations.sql` applied on Docker only. Production still needs `npm run db:migrate` against the Supabase URL before this build is deployed.
 
-**Dev server:** may be running on `:3000` during cook; stop when done observing.
+**Dev server:** may be running on `:3000`.
 
 ---
 
 ## Next (priority order)
 
-1. Keep iterating UX until it feels usable on phone (density, copy, trust)
-2. Further shorten onboarding; deepen import trust
-3. Session runner polish (floor use)
-4. Only then Phase 4 rotations
+1. Use the split board in the gym and note anything that feels off
+2. Phase 5 feedback, goals, and progression
+3. Phase 6 nutrition, TDEE, and health imports
+4. Accounts, profiles, and login so other people can keep their own data
 
 ---
 
-## Phase 3 (feature scope — built, UX TBD)
+## Phase 4
 
-Templates · session hub/setup/runner · suggestions · onboarding estimates · demo tour exist, but **do not treat as product-ready UI**.
+`/rotation` builds a weekly split from history and plans. Train suggests today’s split day. Pulling a plan can rotate setups that were not used last time.
 
-Guide (engineering): [`docs/PHASE3_DEMO.md`](PHASE3_DEMO.md)
+Guide (engineering): [`docs/PHASE3_DEMO.md`](PHASE3_DEMO.md) still covers the live session flow.
 
 ---
 

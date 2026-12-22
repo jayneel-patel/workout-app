@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
-import { withClient } from "@/lib/db/client";
+import { withTransaction } from "@/lib/db/client";
 import { LOCAL_SEED_USER_ID } from "@/lib/db/seed";
+import { advanceRotationAfterPublish } from "@/lib/rotations/rotations";
 import { completeSession } from "@/lib/sessions/startSession";
 
 export const dynamic = "force-dynamic";
@@ -18,9 +19,20 @@ export async function POST(req: Request, ctx: { params: Promise<{ id: string }> 
   }
 
   try {
-    const resolved = await withClient((client) =>
-      completeSession(client, LOCAL_SEED_USER_ID, id, status),
-    );
+    const resolved = await withTransaction(async (client) => {
+      const { rows } = await client.query<{ editing_from_status: string | null }>(
+        `SELECT editing_from_status::text
+         FROM workouts
+         WHERE id = $1::uuid AND user_id = $2::uuid`,
+        [id, LOCAL_SEED_USER_ID],
+      );
+      const editing = Boolean(rows[0]?.editing_from_status);
+      const published = await completeSession(client, LOCAL_SEED_USER_ID, id, status);
+      if (published && !editing) {
+        await advanceRotationAfterPublish(client, LOCAL_SEED_USER_ID, id, published);
+      }
+      return published;
+    });
     if (!resolved) {
       return NextResponse.json({ error: "Session not found or not active" }, { status: 404 });
     }
