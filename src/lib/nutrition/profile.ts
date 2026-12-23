@@ -1,61 +1,53 @@
 import type pg from "pg";
 import {
-  calorieTarget,
+  carbTargetG,
+  inferredFatG,
+  inferredProteinG,
+  phaseCalorieTarget,
+  phaseTargetWeight,
+  predictGoalDate,
+  weeklyChangeFromCalories,
+  weeklyWeightChange,
+  weightKg,
+  type GoalPhase,
+} from "./plan";
+import { readNutritionProfile, syncNutritionPhase, type NutritionProfile } from "./setup";
+import {
+  activityFromWeeklyDays,
   estimateBmr,
   estimateTdee,
   estimateTdeeFromLog,
-  lbToKg,
   type ActivityLevel,
-  type CalorieGoal,
-  type Sex,
 } from "./tdee";
 import { listDailyMetrics } from "./metrics";
 import { addDaysIso } from "../workouts/paths";
 
-export interface NutritionSettings {
-  activity: ActivityLevel;
-  goal: CalorieGoal;
-}
-
 export interface NutritionEstimate {
+  ready: boolean;
+  profile: NutritionProfile | null;
   weightUnit: "lb" | "kg";
+  weightUsed: number | null;
+  weightSource: "logged" | "setup" | null;
+  lastWeighIn: string | null;
   bmr: number | null;
   formulaTdee: number | null;
   loggedTdee: number | null;
+  learnedTdee: number | null;
   target: number | null;
-  settings: NutritionSettings;
+  proteinG: number | null;
+  fatG: number | null;
+  carbG: number | null;
+  automatic: { target: number | null; proteinG: number | null; fatG: number | null; carbG: number | null };
+  phase: GoalPhase | null;
+  phaseWeight: number | null;
+  prediction: { date: string | null; weeks: number | null; note: string } | null;
+  weeklyChange: number | null;
+  trainingDays: number;
+  weeklyDays: number;
+  trainedToday: boolean;
+  activityUsed: ActivityLevel | null;
+  pairedDays: number;
   missing: string[];
-}
-
-const ACTIVITIES: ActivityLevel[] = ["sedentary", "light", "moderate", "active", "very_active"];
-const GOALS: CalorieGoal[] = ["cut", "maintain", "gain"];
-
-export function readNutritionSettings(preferences: unknown): NutritionSettings {
-  const root = preferences && typeof preferences === "object" ? (preferences as Record<string, unknown>) : {};
-  const nutrition =
-    root.nutrition && typeof root.nutrition === "object" ? (root.nutrition as Record<string, unknown>) : {};
-  const activity = ACTIVITIES.includes(nutrition.activity as ActivityLevel)
-    ? (nutrition.activity as ActivityLevel)
-    : "moderate";
-  const goal = GOALS.includes(nutrition.goal as CalorieGoal) ? (nutrition.goal as CalorieGoal) : "maintain";
-  return { activity, goal };
-}
-
-export async function saveNutritionSettings(
-  client: pg.PoolClient,
-  userId: string,
-  settings: NutritionSettings,
-): Promise<void> {
-  if (!ACTIVITIES.includes(settings.activity) || !GOALS.includes(settings.goal)) {
-    throw new Error("Choose activity and goal");
-  }
-  await client.query(
-    `UPDATE users
-     SET preferences = jsonb_set(coalesce(preferences, '{}'::jsonb), '{nutrition}', $2::jsonb, true),
-         updated_at = now()
-     WHERE id = $1::uuid`,
-    [userId, JSON.stringify(settings)],
-  );
 }
 
 export async function nutritionEstimate(
@@ -64,77 +56,156 @@ export async function nutritionEstimate(
   today: string,
 ): Promise<NutritionEstimate> {
   const { rows } = await client.query<{
-    birth_date: string | null;
-    height_cm: string | null;
     preferred_weight_unit: "lb" | "kg";
     preferences: unknown;
-  }>(
-    `SELECT birth_date::text, height_cm::text, preferred_weight_unit::text, preferences
-     FROM users WHERE id = $1::uuid`,
-    [userId],
-  );
+  }>(`SELECT preferred_weight_unit::text, preferences FROM users WHERE id = $1::uuid`, [userId]);
   const user = rows[0];
   if (!user) throw new Error("Profile not found");
 
-  const prefs = user.preferences && typeof user.preferences === "object" ? (user.preferences as Record<string, unknown>) : {};
-  const onboarding =
-    prefs.onboarding && typeof prefs.onboarding === "object" ? (prefs.onboarding as Record<string, unknown>) : {};
-  const sex = onboarding.sex === "male" || onboarding.sex === "female" ? (onboarding.sex as Sex) : null;
-  const ageFromBirth = user.birth_date ? ageOn(user.birth_date, today) : null;
-  const ageYears =
-    ageFromBirth ?? (typeof onboarding.ageYears === "number" ? onboarding.ageYears : null);
-  const heightCm = user.height_cm != null ? Number(user.height_cm) : typeof onboarding.heightCm === "number" ? onboarding.heightCm : null;
-  const settings = readNutritionSettings(user.preferences);
+  const profile = readNutritionProfile(user.preferences);
+  const empty: NutritionEstimate = {
+    ready: false,
+    profile,
+    weightUnit: profile?.weightUnit ?? user.preferred_weight_unit,
+    weightUsed: null,
+    weightSource: null,
+    lastWeighIn: null,
+    bmr: null,
+    formulaTdee: null,
+    loggedTdee: null,
+    learnedTdee: null,
+    target: null,
+    proteinG: null,
+    fatG: null,
+    carbG: null,
+    automatic: { target: null, proteinG: null, fatG: null, carbG: null },
+    phase: null,
+    phaseWeight: null,
+    prediction: null,
+    weeklyChange: null,
+    trainingDays: 0,
+    weeklyDays: 0,
+    trainedToday: false,
+    activityUsed: null,
+    pairedDays: 0,
+    missing: ["nutrition setup"],
+  };
+  if (!profile) return empty;
 
   const recent = await listDailyMetrics(client, userId, addDaysIso(today, -27), today);
-  const latestWeight = [...recent].reverse().find((day) => day.morningWeight != null)?.morningWeight ?? null;
-  const fallbackWeight =
-    latestWeight ??
-    (typeof onboarding.bodyWeight === "number"
-      ? user.preferred_weight_unit === "kg" && onboarding.bodyWeightUnit === "lb"
-        ? lbToKg(onboarding.bodyWeight)
-        : onboarding.bodyWeightUnit === "kg" && user.preferred_weight_unit === "lb"
-          ? onboarding.bodyWeight / 0.45359237
-          : onboarding.bodyWeight
-      : null);
-  const weightKg =
-    fallbackWeight == null ? null : user.preferred_weight_unit === "kg" ? fallbackWeight : lbToKg(fallbackWeight);
+  const weighIns = recent
+    .filter((day) => day.morningWeight != null)
+    .map((day) => ({ date: day.metricDate, weight: day.morningWeight! }));
+  const latest = weighIns[weighIns.length - 1] ?? null;
+  const weightUsed = latest?.weight ?? profile.weight;
+  const weightSource = latest ? "logged" : "setup";
+  const activeProfile = await syncNutritionPhase(client, userId, profile, weightUsed);
 
-  const missing: string[] = [];
-  if (!sex) missing.push("sex");
-  if (ageYears == null) missing.push("age");
-  if (heightCm == null) missing.push("height");
-  if (weightKg == null) missing.push("weight");
-
-  const bmr = estimateBmr({ sex, ageYears, heightCm, weightKg });
-  const formulaTdee = estimateTdee(bmr, settings.activity);
-  const loggedTdee = estimateTdeeFromLog(
-    recent.map((day) => ({
-      calories: day.calories,
-      weightKg:
-        day.morningWeight == null
-          ? null
-          : user.preferred_weight_unit === "kg"
-            ? day.morningWeight
-            : lbToKg(day.morningWeight),
-    })),
+  const { rows: trainingRows } = await client.query<{ days: string; today: string }>(
+    `SELECT count(DISTINCT performed_on)::text AS days,
+            count(*) FILTER (WHERE performed_on = $3::date)::text AS today
+     FROM workouts
+     WHERE user_id = $1::uuid
+       AND performed_on BETWEEN $2::date AND $3::date
+       AND status NOT IN ('planned', 'skipped', 'in_progress')`,
+    [userId, addDaysIso(today, -13), today],
   );
-  const used = loggedTdee ?? formulaTdee;
+  const trainingDays = Number(trainingRows[0]?.days ?? 0);
+  const trainedToday = Number(trainingRows[0]?.today ?? 0) > 0;
+  const weeklyDays = trainingDays / 2;
+  const activityUsed = activityFromWeeklyDays(trainingDays === 0 ? 2 : Math.max(2, weeklyDays));
+
+  const bmr = estimateBmr({
+    sex: activeProfile.sex,
+    ageYears: activeProfile.ageYears,
+    heightCm: activeProfile.heightCm,
+    weightKg: weightKg(weightUsed, activeProfile.weightUnit),
+  });
+  const formulaBase = estimateTdee(bmr, activityUsed);
+  const stepDays = recent.filter((day) => day.steps != null);
+  const avgSteps =
+    stepDays.length >= 5
+      ? stepDays.reduce((sum, day) => sum + (day.steps ?? 0), 0) / stepDays.length
+      : null;
+  const formulaTdee = formulaBase == null ? null : tdeeWithSteps(formulaBase, avgSteps);
+  const logDays = recent.map((day) => ({
+    calories: day.calories,
+    weightKg: day.morningWeight == null ? null : weightKg(day.morningWeight, activeProfile.weightUnit),
+  }));
+  const pairedDays = logDays.filter((day) => day.calories != null).length;
+  const loggedTdee = estimateTdeeFromLog(logDays);
+  const learnedTdee = blendTdee(formulaTdee, loggedTdee, pairedDays);
+  const phase = activeProfile.phase;
+  const inferredTarget =
+    learnedTdee == null
+      ? null
+      : phaseCalorieTarget(learnedTdee, phase, activeProfile.goal, activeProfile.intensity, bmr);
+  const inferredProtein = inferredProteinG(weightUsed, activeProfile.weightUnit, activeProfile.goal, phase);
+  const inferredFat = inferredFatG(weightUsed, activeProfile.weightUnit);
+  const target = activeProfile.overrides.calorieTarget ?? inferredTarget;
+  const proteinG = activeProfile.overrides.proteinG ?? inferredProtein;
+  const fatG = activeProfile.overrides.fatG ?? inferredFat;
+  const carbG =
+    activeProfile.overrides.carbG ?? (target == null ? null : carbTargetG(target, proteinG, fatG));
+  const observedWeekly = weeklyWeightChange(weighIns);
+  const plannedWeekly =
+    observedWeekly == null && target != null && learnedTdee != null
+      ? weeklyChangeFromCalories(target, learnedTdee, activeProfile.weightUnit)
+      : null;
+  const weeklyChange = observedWeekly ?? plannedWeekly;
+  const phaseWeight = phaseTargetWeight(activeProfile, phase);
+
   return {
-    weightUnit: user.preferred_weight_unit,
+    ready: target != null,
+    profile: activeProfile,
+    weightUnit: activeProfile.weightUnit,
+    weightUsed,
+    weightSource,
+    lastWeighIn: latest?.date ?? null,
     bmr,
     formulaTdee,
     loggedTdee,
-    target: calorieTarget(used, settings.goal),
-    settings,
-    missing,
+    learnedTdee,
+    target,
+    proteinG,
+    fatG,
+    carbG,
+    automatic: {
+      target: inferredTarget,
+      proteinG: inferredProtein,
+      fatG: inferredFat,
+      carbG: inferredTarget == null ? null : carbTargetG(inferredTarget, inferredProtein, inferredFat),
+    },
+    phase,
+    phaseWeight,
+    prediction: predictGoalDate({
+      today,
+      currentWeight: weightUsed,
+      targetWeight: phaseWeight,
+      weeklyChange,
+      phase,
+      paceSource: observedWeekly != null ? "weigh_ins" : "calories",
+    }),
+    weeklyChange,
+    trainingDays,
+    weeklyDays,
+    trainedToday,
+    activityUsed,
+    pairedDays,
+    missing: [],
   };
 }
 
-function ageOn(birthDate: string, today: string): number {
-  const [by, bm, bd] = birthDate.split("-").map(Number);
-  const [ty, tm, td] = today.split("-").map(Number);
-  let age = ty! - by!;
-  if (tm! < bm! || (tm === bm && td! < bd!)) age -= 1;
-  return age;
+function blendTdee(formula: number | null, observed: number | null, pairedDays: number): number | null {
+  if (observed == null) return formula;
+  if (formula == null) return observed;
+  const observedWeight = Math.min(0.85, Math.max(0.25, (pairedDays - 9) / 18));
+  return Math.round(formula * (1 - observedWeight) + observed * observedWeight);
+}
+
+/** Nudge the formula when several recent days have steps. Logged intake replaces this later. */
+function tdeeWithSteps(tdee: number, avgSteps: number | null): number {
+  if (avgSteps == null) return tdee;
+  const delta = Math.round((avgSteps - 7500) * 0.04);
+  return tdee + Math.max(-200, Math.min(250, delta));
 }

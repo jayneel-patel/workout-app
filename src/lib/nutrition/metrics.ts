@@ -158,3 +158,36 @@ export async function saveDailyMetric(
   if (!saved) throw new Error("Couldn’t save that day");
   return saved;
 }
+
+/** Update only the fields the user sent. Omitted fields stay as they were. */
+export async function patchDailyMetric(
+  client: pg.PoolClient,
+  userId: string,
+  input: {
+    metricDate: string;
+    morningWeight?: unknown;
+    calories?: unknown;
+    proteinG?: unknown;
+    carbsG?: unknown;
+    fatG?: unknown;
+    sleepMinutes?: unknown;
+    steps?: unknown;
+    cardioMinutes?: unknown;
+    notes?: unknown;
+  },
+): Promise<DailyMetric> {
+  const existing = await getDailyMetric(client, userId, input.metricDate);
+  return saveDailyMetric(client, userId, {
+    metricDate: input.metricDate,
+    morningWeight: "morningWeight" in input ? input.morningWeight : existing?.morningWeight,
+    calories: "calories" in input ? input.calories : existing?.calories,
+    proteinG: "proteinG" in input ? input.proteinG : existing?.proteinG,
+    carbsG: "carbsG" in input ? input.carbsG : existing?.carbsG,
+    fatG: "fatG" in input ? input.fatG : existing?.fatG,
+    sleepMinutes: "sleepMinutes" in input ? input.sleepMinutes : existing?.sleepMinutes,
+    steps: "steps" in input ? input.steps : existing?.steps,
+    cardioMinutes: "cardioMinutes" in input ? input.cardioMinutes : existing?.cardioMinutes,
+    notes: "notes" in input ? input.notes : existing?.notes,
+    source: existing?.source ?? "manual",
+  });
+}

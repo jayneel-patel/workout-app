@@ -1,7 +1,7 @@
 # Progress handoff
 
-**Updated:** 2026-12-21  
-**Phase:** 4–6 built locally · Apple Health and accounts still later  
+**Updated:** 2026-12-22  
+**Phase:** 4–6 built locally · accounts still later  
 **Local DB:** Docker Postgres `localhost:5433` · seed user `00000000-0000-4000-8000-000000000001`
 
 **Local migrate:** `014` through `016_phase6_nutrition.sql` applied on Docker only. Production still needs `npm run db:migrate` against the Supabase URL before this build is deployed.
@@ -12,9 +12,8 @@
 
 ## Next (priority order)
 
-1. Use the split board, feedback, goals, and food log in the gym and note anything that feels off
-2. Apple Health import
-3. Accounts, profiles, and login so other people can keep their own data
+1. Use the split board, feedback, goals, and food log and note anything that feels off
+2. Accounts, profiles, and login so other people can keep their own data
 
 ---
 
@@ -34,7 +33,7 @@ After a workout is published, `/session/[id]/feedback` asks how it felt. Goals l
 
 ## Phase 6
 
-`/nutrition` logs morning weight, calories, macros, sleep, steps, meals, and measurements. The calorie target is an estimate. A MyFitnessPal CSV with Date and Calories can fill daily totals. Apple Health import is still open.
+`/nutrition` asks once for body stats and a goal such as weight loss, fat loss, muscle building, or all-around health. Weight loss and the other changing goals also ask for a pace. Calories, protein, fat, and carbs are filled in from that, and those numbers can be edited or returned to automatic. Daily logging stays calories, plus weight when available. Logged days refine expenditure. A goal date appears from the weight trend, or from the calorie target until weigh-ins span about a week. MyFitnessPal CSV and Apple Health `export.xml` can fill days you have not logged yourself. Workout onboarding placeholders are not used as the food baseline.
 
 Guide (engineering): [`docs/PHASE3_DEMO.md`](PHASE3_DEMO.md) still covers the live session flow.
 

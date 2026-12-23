@@ -101,8 +101,9 @@ Legend: [x] done · [~] in progress · [ ] todo · [?] waiting on user
 ## Phase 6 — Nutrition and integrations
 - [x] Daily metrics, body measurements, meals
 - [x] TDEE / calorie targets
-- [~] MyFitnessPal CSV import
-- [ ] Apple Health import
+- [x] One-time food setup from a goal, with optional edits to the numbers it fills in
+- [x] MyFitnessPal CSV import
+- [x] Apple Health import
 
 ## Accounts
 - [ ] Login, profiles, and per-user data so other people can use the app

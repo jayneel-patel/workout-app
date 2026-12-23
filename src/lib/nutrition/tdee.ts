@@ -43,6 +43,27 @@ export function calorieTarget(tdee: number | null, goal: CalorieGoal | null): nu
   return Math.max(1200, tdee + GOAL_DELTA[goal]);
 }
 
+/** Weekly training days, from recent workouts or the profile. */
+export function activityFromWeeklyDays(daysPerWeek: number): ActivityLevel {
+  if (daysPerWeek <= 1) return "sedentary";
+  if (daysPerWeek <= 2) return "light";
+  if (daysPerWeek <= 4) return "moderate";
+  if (daysPerWeek <= 6) return "active";
+  return "very_active";
+}
+
+export function goalFromTrainingGoal(goal: string | null | undefined): CalorieGoal {
+  if (goal === "fat_loss") return "cut";
+  if (goal === "hypertrophy") return "gain";
+  return "maintain";
+}
+
+/** Protein guide for someone who lifts. Not a required daily log. */
+export function proteinGuideG(weight: number, unit: "lb" | "kg"): number {
+  const lb = unit === "kg" ? weight / 0.45359237 : weight;
+  return Math.round(lb * 0.8);
+}
+
 /**
  * Observed expenditure from intake and weight change.
  * Needs at least 10 paired days. Weight change uses 7700 kcal per kg.
@@ -50,7 +71,12 @@ export function calorieTarget(tdee: number | null, goal: CalorieGoal | null): nu
 export function estimateTdeeFromLog(
   days: { calories: number | null; weightKg: number | null }[],
 ): number | null {
-  const paired = days.filter((day) => day.calories != null && day.weightKg != null);
+  let carried: number | null = null;
+  const filled = days.map((day) => {
+    if (day.weightKg != null) carried = day.weightKg;
+    return { calories: day.calories, weightKg: day.weightKg ?? carried };
+  });
+  const paired = filled.filter((day) => day.calories != null && day.weightKg != null);
   if (paired.length < 10) return null;
   const first = paired[0]!;
   const last = paired[paired.length - 1]!;
