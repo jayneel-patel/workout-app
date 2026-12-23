@@ -13,6 +13,7 @@ import {
   scaleRepsForWeightChange,
   weightStepFor,
 } from "@/lib/sessions/weightScaling";
+import { MovementPicker } from "@/components/MovementPicker";
 import { SearchSelect } from "@/components/SearchSelect";
 import { formatDay } from "@/lib/format/date";
 import { InlineStepper } from "./Stepper";
@@ -179,7 +180,7 @@ export function SessionRunner({
   exercises: ExerciseBlock[];
   catalog?: CatalogExercise[];
 }) {
-  const catalog = catalogProp ?? [];
+  const [catalog, setCatalog] = useState(catalogProp ?? []);
   const router = useRouter();
   const [pending, startTransition] = useTransition();
   const [exercises, setExercises] = useState(initial);
@@ -1204,16 +1205,6 @@ export function SessionRunner({
                   >
                     Remove
                   </button>
-                  {canMoveToNextDay && ex.sets.length === 0 ? (
-                    <button
-                      type="button"
-                      disabled={pending}
-                      onClick={() => moveToNextDay(ex.workoutExerciseId, ex.exerciseName)}
-                      className="h-9 px-2 text-sm text-[var(--accent)] hover:underline disabled:opacity-60"
-                    >
-                      Move to next day
-                    </button>
-                  ) : null}
                 </>
               ) : ex.variantName ? (
                 <span className="text-sm text-[var(--ink-muted)]">{ex.variantName}</span>
@@ -1770,13 +1761,20 @@ export function SessionRunner({
 
       {active ? (
         <div className="flex flex-col gap-2 sm:flex-row sm:items-center">
-          <SearchSelect
+          <MovementPicker
             aria-label="Add movement"
             className="flex-1"
+            exercises={catalog}
             value={addExerciseId}
-            placeholder="Search movements"
-            options={catalog.map((c) => ({ value: c.id, label: c.name, searchText: c.searchText }))}
             onChange={setAddExerciseId}
+            onExerciseCreated={(exercise) => {
+              setCatalog((prev) =>
+                prev.some((item) => item.id === exercise.id)
+                  ? prev
+                  : [...prev, { id: exercise.id, name: exercise.name, uses: exercise.uses ?? 0, searchText: exercise.searchText }],
+              );
+              setAddExerciseId(exercise.id);
+            }}
           />
           <div className="flex gap-2">
             <button

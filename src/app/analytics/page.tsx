@@ -40,6 +40,10 @@ export default async function AnalyticsPage({
           <Link href="/goals" className="text-[var(--accent)] hover:underline">
             Goals
           </Link>
+          {" · "}
+          <Link href="/nutrition" className="text-[var(--accent)] hover:underline">
+            Food
+          </Link>
         </p>
         <p className="page-lede text-sm lg:text-base">
           Strength and volume over time. Defaults to 2025 onward — switch to All history if you want older imports.

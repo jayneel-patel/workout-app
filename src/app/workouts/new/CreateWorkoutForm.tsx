@@ -2,6 +2,7 @@
 
 import { useRouter } from "next/navigation";
 import { useEffect, useState, useTransition } from "react";
+import { MovementPicker } from "@/components/MovementPicker";
 import { SearchSelect } from "@/components/SearchSelect";
 import { newClientId } from "@/lib/id";
 import { NotesImportPanel } from "./NotesImportPanel";
@@ -49,7 +50,7 @@ function emptyBlock(exercises: CatalogExercise[]): DraftBlock {
 }
 
 export function CreateWorkoutForm({
-  exercises,
+  exercises: initialExercises,
   attachments = [],
   defaultDate,
 }: {
@@ -59,10 +60,11 @@ export function CreateWorkoutForm({
 }) {
   const router = useRouter();
   const [pending, startTransition] = useTransition();
+  const [exercises, setExercises] = useState(initialExercises);
   const [date, setDate] = useState(defaultDate);
   const [mode, setMode] = useState<"manual" | "notes">("manual");
   const [title, setTitle] = useState("");
-  const [blocks, setBlocks] = useState<DraftBlock[]>(() => [emptyBlock(exercises)]);
+  const [blocks, setBlocks] = useState<DraftBlock[]>(() => [emptyBlock(initialExercises)]);
   const [variantsByExercise, setVariantsByExercise] = useState<Record<string, VariantRow[]>>({});
   const [error, setError] = useState<string | null>(null);
 
@@ -219,16 +221,19 @@ export function CreateWorkoutForm({
               <div className="flex flex-wrap gap-3">
                 <label className="min-w-[14rem] flex-1 space-y-1 text-sm">
                   <span className="text-[var(--ink-muted)]">Movement</span>
-                  <SearchSelect
+                  <MovementPicker
                     aria-label={`Movement ${idx + 1}`}
+                    exercises={exercises}
                     value={b.exerciseId}
-                    placeholder="Search movements"
-                    options={exercises.map((ex) => ({
-                      value: ex.id,
-                      label: ex.name,
-                      searchText: ex.searchText,
-                    }))}
                     onChange={(exerciseId) => updateBlock(b.key, { exerciseId })}
+                    onExerciseCreated={(exercise) => {
+                      setExercises((prev) =>
+                        prev.some((item) => item.id === exercise.id)
+                          ? prev
+                          : [...prev, { id: exercise.id, name: exercise.name, uses: exercise.uses ?? 0, searchText: exercise.searchText }],
+                      );
+                      updateBlock(b.key, { exerciseId: exercise.id });
+                    }}
                   />
                 </label>
                 <label className="min-w-[10rem] space-y-1 text-sm">

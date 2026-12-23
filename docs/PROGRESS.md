@@ -1,10 +1,10 @@
 # Progress handoff
 
 **Updated:** 2026-12-21  
-**Phase:** 4 and 5 built locally · accounts still later  
+**Phase:** 4–6 built locally · Apple Health and accounts still later  
 **Local DB:** Docker Postgres `localhost:5433` · seed user `00000000-0000-4000-8000-000000000001`
 
-**Local migrate:** `014_phase4_rotations.sql` and `015_phase5_feedback_goals.sql` applied on Docker only. Production still needs `npm run db:migrate` against the Supabase URL before this build is deployed.
+**Local migrate:** `014` through `016_phase6_nutrition.sql` applied on Docker only. Production still needs `npm run db:migrate` against the Supabase URL before this build is deployed.
 
 **Dev server:** may be running on `:3000`.
 
@@ -12,8 +12,8 @@
 
 ## Next (priority order)
 
-1. Use the split board, feedback, and goals in the gym and note anything that feels off
-2. Phase 6 nutrition, TDEE, and health imports
+1. Use the split board, feedback, goals, and food log in the gym and note anything that feels off
+2. Apple Health import
 3. Accounts, profiles, and login so other people can keep their own data
 
 ---
@@ -29,6 +29,12 @@ During a workout draft, a movement with no sets yet can move to the next day’s
 ## Phase 5
 
 After a workout is published, `/session/[id]/feedback` asks how it felt. Goals live at `/goals`. An exercise weight step on its setups page is used only when every working set last time hit the suggested reps. A blank step keeps suggesting the last weight.
+
+---
+
+## Phase 6
+
+`/nutrition` logs morning weight, calories, macros, sleep, steps, meals, and measurements. The calorie target is an estimate. A MyFitnessPal CSV with Date and Calories can fill daily totals. Apple Health import is still open.
 
 Guide (engineering): [`docs/PHASE3_DEMO.md`](PHASE3_DEMO.md) still covers the live session flow.
 

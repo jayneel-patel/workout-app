@@ -10,6 +10,8 @@ export function SearchSelect({
   placeholder = "Search",
   emptyLabel = "No matches",
   allowCustom = false,
+  onCreate,
+  createLabel = (query) => `Add “${query}”`,
   disabled = false,
   className = "",
   "aria-label": ariaLabel,
@@ -20,6 +22,8 @@ export function SearchSelect({
   placeholder?: string;
   emptyLabel?: string;
   allowCustom?: boolean;
+  onCreate?: (query: string) => void;
+  createLabel?: (query: string) => string;
   disabled?: boolean;
   className?: string;
   "aria-label"?: string;
@@ -37,6 +41,10 @@ export function SearchSelect({
     () => options.filter((option) => matchesSearch(option, open ? query : "")),
     [options, open, query],
   );
+  const typed = query.trim();
+  const exactMatch = options.some((option) => option.label.toLowerCase() === typed.toLowerCase());
+  const canCreate = Boolean(onCreate) && typed.length > 0 && !exactMatch;
+  const optionCount = filtered.length + (canCreate ? 1 : 0);
 
   useEffect(() => {
     function onPointer(event: MouseEvent) {
@@ -52,13 +60,19 @@ export function SearchSelect({
     setOpen(false);
   }
 
+  function createTyped() {
+    if (!onCreate || !typed) return;
+    onCreate(typed);
+    setQuery("");
+    setOpen(false);
+  }
+
   function commitTyped() {
     if (!allowCustom) {
       setOpen(false);
       setQuery("");
       return;
     }
-    const typed = query.trim();
     if (!typed) {
       setOpen(false);
       return;
@@ -97,14 +111,19 @@ export function SearchSelect({
           if (event.key === "ArrowDown") {
             event.preventDefault();
             setOpen(true);
-            setActive((index) => Math.min(index + 1, Math.max(filtered.length - 1, 0)));
+            setActive((index) => Math.min(index + 1, Math.max(optionCount - 1, 0)));
           } else if (event.key === "ArrowUp") {
             event.preventDefault();
             setActive((index) => Math.max(index - 1, 0));
           } else if (event.key === "Enter") {
             event.preventDefault();
+            if (canCreate && active === filtered.length) {
+              createTyped();
+              return;
+            }
             const option = filtered[active];
             if (option) choose(option.value);
+            else if (canCreate) createTyped();
             else commitTyped();
           } else if (event.key === "Escape") {
             setOpen(false);
@@ -119,7 +138,7 @@ export function SearchSelect({
           role="listbox"
           className="absolute z-30 mt-1 max-h-56 w-full overflow-auto rounded-md border border-[var(--line)] bg-[var(--bg-elevated)] py-1 shadow-[var(--shadow)]"
         >
-          {filtered.length === 0 ? (
+          {filtered.length === 0 && !canCreate ? (
             <li>
               {allowCustom && query.trim() ? (
                 <button
@@ -153,6 +172,23 @@ export function SearchSelect({
               </li>
             ))
           )}
+          {canCreate ? (
+            <li role="option" aria-selected={false}>
+              <button
+                type="button"
+                className={`block w-full px-3 py-2 text-left text-sm ${
+                  active === filtered.length
+                    ? "bg-[var(--accent-soft)] text-[var(--ink)]"
+                    : "text-[var(--accent)] hover:bg-[var(--accent-soft)]"
+                }`}
+                onMouseDown={(event) => event.preventDefault()}
+                onMouseEnter={() => setActive(filtered.length)}
+                onClick={() => createTyped()}
+              >
+                {createLabel(typed)}
+              </button>
+            </li>
+          ) : null}
         </ul>
       ) : null}
     </div>

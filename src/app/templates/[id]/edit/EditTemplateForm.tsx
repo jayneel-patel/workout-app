@@ -2,6 +2,7 @@
 
 import { useRouter } from "next/navigation";
 import { useEffect, useState, useTransition } from "react";
+import { MovementPicker } from "@/components/MovementPicker";
 import { SearchSelect } from "@/components/SearchSelect";
 import { newClientId } from "@/lib/id";
 
@@ -19,7 +20,7 @@ type DraftRow = {
 export function EditTemplateForm({
   templateId,
   initial,
-  catalog,
+  catalog: catalogProp,
 }: {
   templateId: string;
   initial: {
@@ -31,6 +32,7 @@ export function EditTemplateForm({
 }) {
   const router = useRouter();
   const [pending, startTransition] = useTransition();
+  const [catalog, setCatalog] = useState(catalogProp);
   const [name, setName] = useState(initial.name);
   const [notes, setNotes] = useState(initial.notes);
   const [rows, setRows] = useState<DraftRow[]>(() =>
@@ -137,17 +139,20 @@ export function EditTemplateForm({
             <div key={row.key} className="flex flex-wrap items-end gap-3 border-t border-[var(--line)]/60 pt-4">
               <label className="space-y-1 text-sm">
                 <span className="text-[var(--ink-muted)]">#{idx + 1}</span>
-                <SearchSelect
+                <MovementPicker
                   aria-label={`Movement ${idx + 1}`}
                   className="min-w-[12rem]"
+                  exercises={catalog}
                   value={row.exerciseId}
-                  placeholder="Search movements"
-                  options={catalog.map((ex) => ({
-                    value: ex.id,
-                    label: ex.name,
-                    searchText: ex.searchText,
-                  }))}
                   onChange={(exerciseId) => updateRow(row.key, { exerciseId })}
+                  onExerciseCreated={(exercise) => {
+                    setCatalog((prev) =>
+                      prev.some((item) => item.id === exercise.id)
+                        ? prev
+                        : [...prev, { id: exercise.id, name: exercise.name, uses: exercise.uses ?? 0, searchText: exercise.searchText }],
+                    );
+                    updateRow(row.key, { exerciseId: exercise.id });
+                  }}
                 />
               </label>
               <label className="space-y-1 text-sm">

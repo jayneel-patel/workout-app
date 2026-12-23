@@ -99,9 +99,10 @@ Legend: [x] done · [~] in progress · [ ] todo · [?] waiting on user
 - [x] Progression using `default_increment`
 
 ## Phase 6 — Nutrition and integrations
-- [ ] Daily metrics, body measurements, meals
-- [ ] TDEE / calorie targets
-- [ ] MyFitnessPal and Apple Health imports
+- [x] Daily metrics, body measurements, meals
+- [x] TDEE / calorie targets
+- [~] MyFitnessPal CSV import
+- [ ] Apple Health import
 
 ## Accounts
 - [ ] Login, profiles, and per-user data so other people can use the app

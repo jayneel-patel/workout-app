@@ -2,6 +2,7 @@
 
 import { useRouter } from "next/navigation";
 import { useEffect, useState, useTransition } from "react";
+import { MovementPicker } from "@/components/MovementPicker";
 import { SearchSelect } from "@/components/SearchSelect";
 import { newClientId } from "@/lib/id";
 
@@ -28,12 +29,13 @@ function emptyRow(exercises: CatalogExercise[]): DraftRow {
   };
 }
 
-export function NewTemplateForm({ exercises }: { exercises: CatalogExercise[] }) {
+export function NewTemplateForm({ exercises: initialExercises }: { exercises: CatalogExercise[] }) {
   const router = useRouter();
   const [pending, startTransition] = useTransition();
   const [name, setName] = useState("");
   const [notes, setNotes] = useState("");
-  const [rows, setRows] = useState<DraftRow[]>(() => [emptyRow(exercises)]);
+  const [exercises, setExercises] = useState(initialExercises);
+  const [rows, setRows] = useState<DraftRow[]>(() => [emptyRow(initialExercises)]);
   const [variantsByExercise, setVariantsByExercise] = useState<Record<string, VariantRow[]>>({});
   const [error, setError] = useState<string | null>(null);
 
@@ -127,17 +129,20 @@ export function NewTemplateForm({ exercises }: { exercises: CatalogExercise[] })
             <div key={row.key} className="flex flex-wrap items-end gap-3 border-t border-[var(--line)]/60 pt-4">
               <label className="space-y-1 text-sm">
                 <span className="text-[var(--ink-muted)]">#{idx + 1}</span>
-                <SearchSelect
+                <MovementPicker
                   aria-label={`Movement ${idx + 1}`}
                   className="min-w-[12rem]"
+                  exercises={exercises}
                   value={row.exerciseId}
-                  placeholder="Search movements"
-                  options={exercises.map((ex) => ({
-                    value: ex.id,
-                    label: ex.name,
-                    searchText: ex.searchText,
-                  }))}
                   onChange={(exerciseId) => updateRow(row.key, { exerciseId })}
+                  onExerciseCreated={(exercise) => {
+                    setExercises((prev) =>
+                      prev.some((item) => item.id === exercise.id)
+                        ? prev
+                        : [...prev, { id: exercise.id, name: exercise.name, uses: exercise.uses ?? 0, searchText: exercise.searchText }],
+                    );
+                    updateRow(row.key, { exerciseId: exercise.id });
+                  }}
                 />
               </label>
               <label className="space-y-1 text-sm">

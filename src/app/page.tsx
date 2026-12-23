@@ -59,6 +59,9 @@ export default async function HomePage() {
         <Link href="/goals" className="text-sm text-[var(--ink-muted)] hover:text-[var(--accent)]">
           Goals
         </Link>
+        <Link href="/nutrition" className="text-sm text-[var(--ink-muted)] hover:text-[var(--accent)]">
+          Food
+        </Link>
         <Link href="/import" className="text-sm text-[var(--ink-muted)] hover:text-[var(--accent)]">
           Import notes
         </Link>

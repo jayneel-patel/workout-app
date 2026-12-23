@@ -2,6 +2,7 @@
 
 import { useRouter } from "next/navigation";
 import { useEffect, useState, useTransition } from "react";
+import { MovementPicker } from "@/components/MovementPicker";
 import { SearchSelect } from "@/components/SearchSelect";
 import { newClientId } from "@/lib/id";
 import { todayIso } from "@/lib/workouts/paths";
@@ -70,8 +71,8 @@ export function SessionSetupForm({
   }[];
   catalog?: CatalogExercise[];
 }) {
-  const catalog = catalogProp ?? [];
   const router = useRouter();
+  const [catalog, setCatalog] = useState(catalogProp ?? []);
   const [pending, startTransition] = useTransition();
   const [error, setError] = useState<string | null>(null);
   const [date, setDate] = useState(defaultDate ?? todayIso());
@@ -108,10 +109,6 @@ export function SessionSetupForm({
     if (!addExerciseId) return;
     const cat = catalog.find((c) => c.id === addExerciseId);
     if (!cat) return;
-    if (rows.some((r) => r.exerciseId === addExerciseId)) {
-      setError("That move is already in today’s plan");
-      return;
-    }
     setError(null);
     setRows((prev) => [
       ...prev,
@@ -262,13 +259,16 @@ export function SessionSetupForm({
         </ul>
 
         <div className="flex flex-col gap-2 sm:flex-row sm:items-center">
-          <SearchSelect
+          <MovementPicker
             aria-label="Add movement"
             className="flex-1"
+            exercises={catalog}
             value={addExerciseId}
-            placeholder="Search movements"
-            options={catalog.map((c) => ({ value: c.id, label: c.name, searchText: c.searchText }))}
             onChange={setAddExerciseId}
+            onExerciseCreated={(exercise) => {
+              setCatalog((prev) => (prev.some((item) => item.id === exercise.id) ? prev : [...prev, { ...exercise, uses: exercise.uses ?? 0 }]));
+              setAddExerciseId(exercise.id);
+            }}
           />
           <button type="button" onClick={addRow} className="btn-secondary !min-h-0">
             Add to plan

@@ -2,11 +2,12 @@
 
 import { useRouter } from "next/navigation";
 import { useState, useTransition } from "react";
-import { SearchSelect } from "@/components/SearchSelect";
+import { MovementPicker } from "@/components/MovementPicker";
 
-export function GoalForm({ exercises }: { exercises: { id: string; name: string; searchText?: string }[] }) {
+export function GoalForm({ exercises: initialExercises }: { exercises: { id: string; name: string; searchText?: string }[] }) {
   const router = useRouter();
   const [pending, startTransition] = useTransition();
+  const [exercises, setExercises] = useState(initialExercises);
   const [exerciseId, setExerciseId] = useState(exercises[0]?.id ?? "");
   const [targetValue, setTargetValue] = useState("");
   const [targetReps, setTargetReps] = useState("5");
@@ -38,16 +39,15 @@ export function GoalForm({ exercises }: { exercises: { id: string; name: string;
 
   return (
     <div className="surface space-y-3 p-4">
-      <SearchSelect
+      <MovementPicker
         aria-label="Goal lift"
+        exercises={exercises}
         value={exerciseId}
-        placeholder="Search movements"
-        options={exercises.map((exercise) => ({
-          value: exercise.id,
-          label: exercise.name,
-          searchText: exercise.searchText,
-        }))}
         onChange={setExerciseId}
+        onExerciseCreated={(exercise) => {
+          setExercises((prev) => (prev.some((item) => item.id === exercise.id) ? prev : [...prev, exercise]));
+          setExerciseId(exercise.id);
+        }}
       />
       <div className="grid gap-3 sm:grid-cols-3">
         <label className="space-y-1.5 text-sm">
