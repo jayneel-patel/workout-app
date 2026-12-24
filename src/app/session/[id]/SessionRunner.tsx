@@ -1079,11 +1079,11 @@ export function SessionRunner({
                   ⋮⋮
                 </button>
                 <div className="min-w-0 flex-1">
-                  <p className="truncate font-[family-name:var(--font-sora)] text-sm font-semibold text-[var(--ink)]">
+                  <p className="break-words font-[family-name:var(--font-sora)] text-sm font-semibold text-[var(--ink)]">
                     {ex.exerciseName}
                   </p>
                   {ex.variantName ? (
-                    <p className="truncate text-xs text-[var(--ink-muted)]">{ex.variantName}</p>
+                    <p className="break-words text-xs text-[var(--ink-muted)]">{ex.variantName}</p>
                   ) : null}
                 </div>
                 <div className="flex shrink-0 items-center gap-1">
@@ -1161,30 +1161,32 @@ export function SessionRunner({
                 : ""
             }`}
           >
-            <div className="flex flex-wrap items-center gap-2">
-              {active && exercises.length > 1 ? (
-                <button
-                  type="button"
-                  aria-label={`Drag to reorder ${ex.exerciseName}`}
-                  onTouchStart={(e) => {
-                    if (e.touches[0]) beginDrag(ex.workoutExerciseId, e.touches[0].clientY, "touch");
-                  }}
-                  onMouseDown={(e) => {
-                    if (e.button === 0) beginDrag(ex.workoutExerciseId, e.clientY, "mouse");
-                  }}
-                  className="flex h-10 w-9 shrink-0 touch-none select-none cursor-grab items-center justify-center rounded-lg text-base leading-none text-[var(--ink-muted)] hover:bg-[var(--bg-elevated)] hover:text-[var(--ink)] active:cursor-grabbing active:text-[var(--accent)]"
-                >
-                  ⋮⋮
-                </button>
-              ) : null}
-              <h2 className="min-w-0 flex-1 font-[family-name:var(--font-sora)] text-base font-semibold text-[var(--ink)] sm:text-lg">
-                {ex.exerciseName}
-              </h2>
+            <div className="flex flex-col gap-2 sm:flex-row sm:items-center">
+              <div className="flex min-w-0 flex-1 items-center gap-2">
+                {active && exercises.length > 1 ? (
+                  <button
+                    type="button"
+                    aria-label={`Drag to reorder ${ex.exerciseName}`}
+                    onTouchStart={(e) => {
+                      if (e.touches[0]) beginDrag(ex.workoutExerciseId, e.touches[0].clientY, "touch");
+                    }}
+                    onMouseDown={(e) => {
+                      if (e.button === 0) beginDrag(ex.workoutExerciseId, e.clientY, "mouse");
+                    }}
+                    className="flex h-10 w-9 shrink-0 touch-none select-none cursor-grab items-center justify-center rounded-lg text-base leading-none text-[var(--ink-muted)] hover:bg-[var(--bg-elevated)] hover:text-[var(--ink)] active:cursor-grabbing active:text-[var(--accent)]"
+                  >
+                    ⋮⋮
+                  </button>
+                ) : null}
+                <h2 className="min-w-0 flex-1 break-words font-[family-name:var(--font-sora)] text-base font-semibold text-[var(--ink)] sm:text-lg">
+                  {ex.exerciseName}
+                </h2>
+              </div>
               {active ? (
-                <>
+                <div className="flex items-center gap-2 sm:contents">
                   <SearchSelect
                     aria-label={`${ex.exerciseName} setup`}
-                    className="w-full max-w-[14rem] sm:w-52"
+                    className="min-w-0 flex-1 sm:w-52 sm:flex-none"
                     value={ex.variantId ?? ""}
                     disabled={pending}
                     placeholder="Search setup"
@@ -1202,13 +1204,13 @@ export function SessionRunner({
                       setSkipReason(SKIP_REASONS[0].id);
                       setSubstitutes(null);
                     }}
-                    className="h-9 px-2 text-sm text-[var(--ink-muted)] hover:text-[var(--danger)] disabled:opacity-60"
+                    className="h-9 shrink-0 px-2 text-sm text-[var(--ink-muted)] hover:text-[var(--danger)] disabled:opacity-60"
                   >
                     Remove
                   </button>
-                </>
+                </div>
               ) : ex.variantName ? (
-                <span className="text-sm text-[var(--ink-muted)]">{ex.variantName}</span>
+                <span className="text-sm text-[var(--ink-muted)] sm:shrink-0">{ex.variantName}</span>
               ) : null}
             </div>
 

@@ -21,7 +21,7 @@
 
 `/rotation` builds a weekly split from history and plans. Train shows the week and suggests today’s split day. Pulling a plan can rotate setups that were not used last time.
 
-During a workout draft, a movement with no sets yet can move to the next day’s draft. Plan setup stays unchanged. A workout can be deleted from its history page or from Train.
+During a workout draft, a movement with no sets yet can move to the next day’s draft. Plan setup stays unchanged. A workout can be deleted from its history page or from Train. On a phone, the movement name sits above the setup menu so the full name stays visible.
 
 ---
 

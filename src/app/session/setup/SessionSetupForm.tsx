@@ -227,31 +227,35 @@ export function SessionSetupForm({
             rows.map((ex, idx) => {
               const variants = variantsByExercise[ex.exerciseId] ?? ex.variants;
               return (
-                <li key={ex.key} className="flex flex-wrap items-center gap-2 px-3 py-2">
-                  <span className="w-5 text-xs tabular-nums text-[var(--ink-muted)]">{idx + 1}</span>
-                  <p className="min-w-0 flex-1 text-sm font-medium text-[var(--ink)]">{ex.exerciseName}</p>
-                  <SearchSelect
-                    aria-label={`${ex.exerciseName} setup`}
-                    className="w-full max-w-[14rem] sm:w-52"
-                    value={ex.variantId}
-                    placeholder="Search setup"
-                    options={[
-                      { value: "", label: "Any setup" },
-                      ...variants.map((v) => ({ value: v.id, label: v.name })),
-                    ]}
-                    onChange={(variantId) =>
-                      setRows((prev) =>
-                        prev.map((r) => (r.key === ex.key ? { ...r, variantId } : r)),
-                      )
-                    }
-                  />
-                  <button
-                    type="button"
-                    onClick={() => removeRow(ex.key)}
-                    className="h-9 px-2 text-sm text-[var(--ink-muted)] hover:text-[var(--danger)]"
-                  >
-                    Remove
-                  </button>
+                <li key={ex.key} className="flex flex-col gap-2 px-3 py-2 sm:flex-row sm:items-center">
+                  <div className="flex min-w-0 flex-1 items-center gap-2">
+                    <span className="w-5 shrink-0 text-xs tabular-nums text-[var(--ink-muted)]">{idx + 1}</span>
+                    <p className="min-w-0 flex-1 break-words text-sm font-medium text-[var(--ink)]">{ex.exerciseName}</p>
+                  </div>
+                  <div className="flex items-center gap-2">
+                    <SearchSelect
+                      aria-label={`${ex.exerciseName} setup`}
+                      className="min-w-0 flex-1 sm:w-52 sm:flex-none"
+                      value={ex.variantId}
+                      placeholder="Search setup"
+                      options={[
+                        { value: "", label: "Any setup" },
+                        ...variants.map((v) => ({ value: v.id, label: v.name })),
+                      ]}
+                      onChange={(variantId) =>
+                        setRows((prev) =>
+                          prev.map((r) => (r.key === ex.key ? { ...r, variantId } : r)),
+                        )
+                      }
+                    />
+                    <button
+                      type="button"
+                      onClick={() => removeRow(ex.key)}
+                      className="h-9 shrink-0 px-2 text-sm text-[var(--ink-muted)] hover:text-[var(--danger)]"
+                    >
+                      Remove
+                    </button>
+                  </div>
                 </li>
               );
             })
