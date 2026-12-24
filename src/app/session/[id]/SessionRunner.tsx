@@ -15,7 +15,7 @@ import {
 } from "@/lib/sessions/weightScaling";
 import { DeleteWorkoutButton } from "@/app/workouts/[id]/DeleteWorkoutButton";
 import { MovementPicker } from "@/components/MovementPicker";
-import { SearchSelect } from "@/components/SearchSelect";
+import { SetupPicker } from "@/components/SetupPicker";
 import { formatDay } from "@/lib/format/date";
 import { InlineStepper } from "./Stepper";
 
@@ -1184,17 +1184,24 @@ export function SessionRunner({
               </div>
               {active ? (
                 <div className="flex items-center gap-2 sm:contents">
-                  <SearchSelect
+                  <SetupPicker
                     aria-label={`${ex.exerciseName} setup`}
                     className="min-w-0 flex-1 sm:w-52 sm:flex-none"
+                    exerciseId={ex.exerciseId}
+                    variants={ex.variants}
                     value={ex.variantId ?? ""}
+                    currentVariantId={ex.variantId}
                     disabled={pending}
-                    placeholder="Search setup"
-                    options={[
-                      { value: "", label: "Any setup" },
-                      ...ex.variants.map((v) => ({ value: v.id, label: v.name })),
-                    ]}
                     onChange={(variantId) => changeVariant(ex.workoutExerciseId, variantId)}
+                    onVariantCreated={(variant) => {
+                      setExercises((prev) =>
+                        prev.map((row) =>
+                          row.exerciseId === ex.exerciseId && !row.variants.some((item) => item.id === variant.id)
+                            ? { ...row, variants: [...row.variants, { id: variant.id, name: variant.name }] }
+                            : row,
+                        ),
+                      );
+                    }}
                   />
                   <button
                     type="button"

@@ -3,6 +3,7 @@
 import { useRouter } from "next/navigation";
 import { useEffect, useState, useTransition } from "react";
 import { MovementPicker } from "@/components/MovementPicker";
+import { SetupPicker } from "@/components/SetupPicker";
 
 export function GoalForm({ exercises: initialExercises }: { exercises: { id: string; name: string; searchText?: string }[] }) {
   const router = useRouter();
@@ -75,24 +76,21 @@ export function GoalForm({ exercises: initialExercises }: { exercises: { id: str
           setExerciseId(exercise.id);
         }}
       />
-      {variants.length ? (
-        <label className="block space-y-1.5 text-sm">
-          <span className="text-[var(--ink-muted)]">Setup</span>
-          <select
-            value={variantId}
-            onChange={(e) => setVariantId(e.target.value)}
-            className="block min-h-[48px] w-full rounded-[var(--radius)] border border-[var(--line)] bg-[var(--bg-elevated)] px-3"
-          >
-            {variants.map((variant) => (
-              <option key={variant.id} value={variant.id}>
-                {variant.name}
-              </option>
-            ))}
-          </select>
-        </label>
-      ) : (
-        <p className="text-sm text-[var(--ink-muted)]">This movement has no saved setups yet. The goal will follow the lift itself.</p>
-      )}
+      <label className="block space-y-1.5 text-sm">
+        <span className="text-[var(--ink-muted)]">Setup</span>
+        <SetupPicker
+          aria-label="Goal setup"
+          exerciseId={exerciseId}
+          variants={variants}
+          value={variantId}
+          currentVariantId={variantId}
+          emptyLabel="Any setup"
+          onChange={setVariantId}
+          onVariantCreated={(variant) => {
+            setVariants((prev) => (prev.some((item) => item.id === variant.id) ? prev : [...prev, variant]));
+          }}
+        />
+      </label>
       <div className="grid gap-3 sm:grid-cols-3">
         <label className="space-y-1.5 text-sm">
           <span className="text-[var(--ink-muted)]">Target weight</span>

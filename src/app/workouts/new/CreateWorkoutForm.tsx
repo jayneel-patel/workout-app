@@ -4,6 +4,7 @@ import { useRouter } from "next/navigation";
 import { useEffect, useState, useTransition } from "react";
 import { MovementPicker } from "@/components/MovementPicker";
 import { SearchSelect } from "@/components/SearchSelect";
+import { SetupPicker } from "@/components/SetupPicker";
 import { newClientId } from "@/lib/id";
 import { NotesImportPanel } from "./NotesImportPanel";
 
@@ -284,19 +285,33 @@ export function CreateWorkoutForm({
               {!b.customSetup ? (
                 <label className="block max-w-md space-y-1 text-sm">
                   <span className="text-[var(--ink-muted)]">Variant</span>
-                  <SearchSelect
+                  <SetupPicker
                     aria-label={`Variant ${idx + 1}`}
+                    exerciseId={b.exerciseId}
+                    variants={variants}
                     value={b.variantId}
-                    placeholder="Search setups or attachments"
-                    options={[
-                      { value: "", label: "Default / infer from movement" },
-                      ...variants.map((v) => ({
-                        value: v.id,
-                        label: v.name,
-                        searchText: [v.implement, v.angle, v.attachment].filter(Boolean).join(" "),
-                      })),
-                    ]}
+                    currentVariantId={b.variantId}
+                    emptyLabel="Default / infer from movement"
                     onChange={(variantId) => updateBlock(b.key, { variantId })}
+                    onVariantCreated={(variant) => {
+                      setVariantsByExercise((prev) => {
+                        const current = prev[b.exerciseId] ?? [];
+                        if (current.some((item) => item.id === variant.id)) return prev;
+                        return {
+                          ...prev,
+                          [b.exerciseId]: [
+                            ...current,
+                            {
+                              id: variant.id,
+                              name: variant.name,
+                              implement: variant.implement ?? null,
+                              angle: variant.angle ?? null,
+                              attachment: variant.attachment ?? null,
+                            },
+                          ],
+                        };
+                      });
+                    }}
                   />
                 </label>
               ) : (

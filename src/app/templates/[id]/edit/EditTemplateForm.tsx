@@ -3,7 +3,7 @@
 import { useRouter } from "next/navigation";
 import { useEffect, useState, useTransition } from "react";
 import { MovementPicker } from "@/components/MovementPicker";
-import { SearchSelect } from "@/components/SearchSelect";
+import { SetupPicker } from "@/components/SetupPicker";
 import { newClientId } from "@/lib/id";
 
 type CatalogExercise = { id: string; name: string; uses: number; searchText?: string };
@@ -157,16 +157,22 @@ export function EditTemplateForm({
               </label>
               <label className="space-y-1 text-sm">
                 <span className="text-[var(--ink-muted)]">Setup</span>
-                <SearchSelect
+                <SetupPicker
                   aria-label={`Setup ${idx + 1}`}
                   className="min-w-[10rem]"
+                  exerciseId={row.exerciseId}
+                  variants={variants}
                   value={row.variantId}
-                  placeholder="Search setups or attachments"
-                  options={[
-                    { value: "", label: "Any" },
-                    ...variants.map((v) => ({ value: v.id, label: v.name })),
-                  ]}
+                  currentVariantId={row.variantId}
+                  emptyLabel="Any"
                   onChange={(variantId) => updateRow(row.key, { variantId })}
+                  onVariantCreated={(variant) => {
+                    setVariantsByExercise((prev) => {
+                      const current = prev[row.exerciseId] ?? [];
+                      if (current.some((item) => item.id === variant.id)) return prev;
+                      return { ...prev, [row.exerciseId]: [...current, { id: variant.id, name: variant.name }] };
+                    });
+                  }}
                 />
               </label>
               <label className="space-y-1 text-sm">

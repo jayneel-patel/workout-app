@@ -3,7 +3,7 @@
 import { useRouter } from "next/navigation";
 import { useEffect, useState, useTransition } from "react";
 import { MovementPicker } from "@/components/MovementPicker";
-import { SearchSelect } from "@/components/SearchSelect";
+import { SetupPicker } from "@/components/SetupPicker";
 import { newClientId } from "@/lib/id";
 import { todayIso } from "@/lib/workouts/paths";
 
@@ -233,20 +233,25 @@ export function SessionSetupForm({
                     <p className="min-w-0 flex-1 break-words text-sm font-medium text-[var(--ink)]">{ex.exerciseName}</p>
                   </div>
                   <div className="flex items-center gap-2">
-                    <SearchSelect
+                    <SetupPicker
                       aria-label={`${ex.exerciseName} setup`}
                       className="min-w-0 flex-1 sm:w-52 sm:flex-none"
+                      exerciseId={ex.exerciseId}
+                      variants={variants}
                       value={ex.variantId}
-                      placeholder="Search setup"
-                      options={[
-                        { value: "", label: "Any setup" },
-                        ...variants.map((v) => ({ value: v.id, label: v.name })),
-                      ]}
+                      currentVariantId={ex.variantId}
                       onChange={(variantId) =>
                         setRows((prev) =>
                           prev.map((r) => (r.key === ex.key ? { ...r, variantId } : r)),
                         )
                       }
+                      onVariantCreated={(variant) => {
+                        setVariantsByExercise((prev) => {
+                          const current = prev[ex.exerciseId] ?? variants;
+                          if (current.some((item) => item.id === variant.id)) return prev;
+                          return { ...prev, [ex.exerciseId]: [...current, variant] };
+                        });
+                      }}
                     />
                     <button
                       type="button"

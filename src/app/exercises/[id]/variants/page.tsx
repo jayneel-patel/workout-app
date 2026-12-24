@@ -5,6 +5,7 @@ import { resolveExerciseId, tryDb } from "@/lib/db/queries";
 import { LOCAL_SEED_USER_ID } from "@/lib/db/seed";
 import { listVariantsForExercise } from "@/lib/catalog/ensureExercise";
 import { analyticsExercisePath } from "@/lib/exercises/slugs";
+import { AddAttachmentForm } from "./AddAttachmentForm";
 import { IncrementForm } from "./IncrementForm";
 import { VariantEditor } from "./VariantEditor";
 
@@ -54,8 +55,9 @@ export default async function ExerciseVariantsPage({ params }: { params: Promise
       ) : (
         <>
           <IncrementForm exerciseId={id} initial={variants.data.increment} />
+          <AddAttachmentForm exerciseId={id} variants={variants.data.list} />
           {variants.data.list.length === 0 ? (
-            <p className="text-sm text-[var(--ink-muted)]">No setups yet — they appear when you log this lift.</p>
+            <p className="text-sm text-[var(--ink-muted)]">No setups yet. Add an attachment, or log this lift.</p>
           ) : (
             <VariantEditor exerciseId={id} variants={variants.data.list} />
           )}
