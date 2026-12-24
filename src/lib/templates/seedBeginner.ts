@@ -1,5 +1,11 @@
 import type pg from "pg";
 import { ensureExercise } from "../catalog/ensureExercise";
+import {
+  CARDIO_MOVES,
+  equipmentCapabilities,
+  hasEquipmentCapability,
+} from "../onboarding/equipment";
+import { trainingRepGoal } from "../nutrition/outlook";
 import type { EquipmentOption, OnboardingAnswers, TitleStylePref } from "../onboarding/types";
 import { createTemplate, listTemplates, type CreateTemplateInput } from "./templates";
 
@@ -50,10 +56,18 @@ const DAYS: DayPlan[] = [
 ];
 
 function equipmentOk(have: Set<EquipmentOption>, needs: EquipmentOption[]): boolean {
-  if (have.has("home_minimal")) {
-    return needs.some((n) => n === "dumbbell" || n === "bodyweight");
-  }
-  return needs.some((n) => have.has(n));
+  return hasEquipmentCapability(
+    [...have],
+    needs.filter(
+      (need): need is "barbell" | "dumbbell" | "cable" | "machines" | "smith" | "bodyweight" =>
+        need === "barbell" ||
+        need === "dumbbell" ||
+        need === "cable" ||
+        need === "machines" ||
+        need === "smith" ||
+        need === "bodyweight",
+    ),
+  );
 }
 
 export interface SeedBeginnerResult {
@@ -77,17 +91,21 @@ export async function seedBeginnerTemplates(
   }
 
   const have = new Set(answers.equipment);
+  const capabilities = equipmentCapabilities(answers.equipment);
+  const lifts = ["barbell", "dumbbell", "cable", "machines", "smith", "bodyweight"].some((item) =>
+    capabilities.has(item as "barbell" | "dumbbell" | "cable" | "machines" | "smith" | "bodyweight"),
+  );
   const style: TitleStylePref = answers.sessionTitleStyle;
-  const repsBump = answers.goal === "strength" ? -2 : answers.goal === "fat_loss" ? 2 : 0;
+  const repGoal = trainingRepGoal(answers.goal);
+  const repsBump = repGoal === "strength" ? -2 : repGoal === "fat_loss" ? 2 : 0;
   const created: SeedBeginnerResult["created"] = [];
 
-  for (const day of DAYS) {
+  for (const day of lifts ? DAYS : []) {
     const picked = day.moves.filter((m) => equipmentOk(have, m.needs)).slice(0, 5);
-    // Always try to keep at least 3 moves; fall back to bodyweight-friendly names
-    if (picked.length < 3) {
+    if (picked.length < 3 && capabilities.has("bodyweight")) {
       for (const m of day.moves) {
         if (picked.find((p) => p.name === m.name)) continue;
-        if (m.needs.includes("bodyweight") || m.needs.includes("dumbbell")) picked.push(m);
+        if (m.needs.includes("bodyweight")) picked.push(m);
         if (picked.length >= 3) break;
       }
     }
@@ -109,6 +127,27 @@ export async function seedBeginnerTemplates(
       name,
       muscleGroups: day.muscleGroups,
       notes: "Starter template from onboarding",
+      exercises,
+    });
+    created.push({ id: detail.id, name: detail.name, exerciseCount: detail.exerciseCount });
+  }
+
+  const cardioMoves = CARDIO_MOVES.filter((move) => have.has(move.id));
+  if (cardioMoves.length) {
+    const exercises: CreateTemplateInput["exercises"] = [];
+    for (const move of cardioMoves) {
+      const ex = await ensureExercise(client, userId, move.name);
+      exercises.push({
+        exerciseId: ex.id,
+        defaultSets: 1,
+        targetRepsMin: 15,
+        targetRepsMax: 30,
+      });
+    }
+    const detail = await createTemplate(client, userId, {
+      name: "Cardio",
+      muscleGroups: [],
+      notes: "Starter cardio from onboarding",
       exercises,
     });
     created.push({ id: detail.id, name: detail.name, exerciseCount: detail.exerciseCount });

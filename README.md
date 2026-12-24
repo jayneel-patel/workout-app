@@ -62,7 +62,8 @@ npm run dev          # http://localhost:3000
 ## Deploy later (when ready)
 
 1. Free Supabase project → pooler `DATABASE_URL`
-2. Migrate + load data once
-3. Vercel project → set `DATABASE_URL` → deploy
+2. Set `OWNER_USERNAME` or `OWNER_EMAIL`, then migrate + load data once
+3. Vercel project → set `DATABASE_URL` and the owner login → deploy
+4. Sign up with the owner username or email to keep the saved history. Other accounts start empty.
 
 No separate backend host needed for Phase 1–3.

@@ -1,16 +1,22 @@
+import { requireApiUser } from "@/lib/auth/session";
 import { NextResponse } from "next/server";
 import { withClient, withTransaction } from "@/lib/db/client";
-import { LOCAL_SEED_USER_ID } from "@/lib/db/seed";
 import { createGoal, listGoals } from "@/lib/goals/goals";
 
 export const dynamic = "force-dynamic";
 
 export async function GET() {
-  const goals = await withClient((client) => listGoals(client, LOCAL_SEED_USER_ID));
+  const auth = await requireApiUser();
+  if (!auth.ok) return auth.response;
+  const userId = auth.userId;
+  const goals = await withClient((client) => listGoals(client, userId));
   return NextResponse.json({ goals });
 }
 
 export async function POST(req: Request) {
+  const auth = await requireApiUser();
+  if (!auth.ok) return auth.response;
+  const userId = auth.userId;
   let body: {
     exerciseId?: string;
     variantId?: string | null;
@@ -28,7 +34,7 @@ export async function POST(req: Request) {
   }
   try {
     const goal = await withTransaction((client) =>
-      createGoal(client, LOCAL_SEED_USER_ID, {
+      createGoal(client, userId, {
         exerciseId: body.exerciseId!,
         variantId: body.variantId ?? null,
         targetValue: Number(body.targetValue),

@@ -1,6 +1,6 @@
+import { requireApiUser } from "@/lib/auth/session";
 import { NextResponse } from "next/server";
 import { withTransaction } from "@/lib/db/client";
-import { LOCAL_SEED_USER_ID } from "@/lib/db/seed";
 import { updateWorkoutExerciseSuperset } from "@/lib/sessions/sessionExercises";
 
 export const dynamic = "force-dynamic";
@@ -9,6 +9,9 @@ export async function PATCH(
   req: Request,
   ctx: { params: Promise<{ id: string; exerciseId: string }> },
 ) {
+  const auth = await requireApiUser();
+  if (!auth.ok) return auth.response;
+  const userId = auth.userId;
   const { id: workoutId, exerciseId } = await ctx.params;
   let body: { pairWithWorkoutExerciseId?: string | null };
   try {
@@ -18,7 +21,7 @@ export async function PATCH(
   }
 
   const result = await withTransaction((client) =>
-    updateWorkoutExerciseSuperset(client, LOCAL_SEED_USER_ID, workoutId, exerciseId, {
+    updateWorkoutExerciseSuperset(client, userId, workoutId, exerciseId, {
       pairWithWorkoutExerciseId: body.pairWithWorkoutExerciseId ?? null,
     }),
   );

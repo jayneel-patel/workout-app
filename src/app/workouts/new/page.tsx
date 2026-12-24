@@ -1,7 +1,7 @@
+import { requirePageUserId } from "@/lib/auth/session";
 import Link from "next/link";
 import { listPickerAttachments, listPickerExercises } from "@/lib/catalog/pickerCatalog";
 import { withClient } from "@/lib/db/client";
-import { LOCAL_SEED_USER_ID } from "@/lib/db/seed";
 import { tryDb } from "@/lib/db/queries";
 import { isYearMonth } from "@/lib/workouts/calendar";
 import { isIsoDate, todayIso } from "@/lib/workouts/paths";
@@ -14,6 +14,7 @@ export default async function NewWorkoutPage({
 }: {
   searchParams: Promise<{ date?: string; month?: string }>;
 }) {
+  const userId = await requirePageUserId();
   const sp = await searchParams;
   const defaultDate = sp.date && isIsoDate(sp.date) ? sp.date : todayIso();
   const backHref =
@@ -24,8 +25,8 @@ export default async function NewWorkoutPage({
         : "/workouts";
   const catalog = await tryDb(() =>
     withClient(async (client) => ({
-      exercises: await listPickerExercises(client, LOCAL_SEED_USER_ID),
-      attachments: await listPickerAttachments(client, LOCAL_SEED_USER_ID),
+      exercises: await listPickerExercises(client, userId),
+      attachments: await listPickerAttachments(client, userId),
     })),
   );
 

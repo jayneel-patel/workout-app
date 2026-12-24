@@ -1,7 +1,7 @@
+import { requirePageUserId } from "@/lib/auth/session";
 import Link from "next/link";
 import { withClient } from "@/lib/db/client";
 import { listWorkoutsInRange, tryDb } from "@/lib/db/queries";
-import { LOCAL_SEED_USER_ID } from "@/lib/db/seed";
 import { formatDay } from "@/lib/format/date";
 import { listGoals } from "@/lib/goals/goals";
 import { foodByDayFromMetrics, monthEndIso } from "@/lib/nutrition/calendarFood";
@@ -23,6 +23,7 @@ export default async function HomePage({
 }: {
   searchParams: Promise<{ month?: string }>;
 }) {
+  const userId = await requirePageUserId();
   const sp = await searchParams;
   const today = todayIso();
   const yearMonth = parseYearMonth(sp.month, today);
@@ -30,26 +31,26 @@ export default async function HomePage({
   const result = await tryDb(() =>
     withClient(async (client) => {
       const workouts = await listWorkoutsInRange(
-        LOCAL_SEED_USER_ID,
+        userId,
         monthStartIso(yearMonth),
         nextMonthStartIso(yearMonth),
         client,
       );
-      const templates = await listTemplates(client, LOCAL_SEED_USER_ID);
+      const templates = await listTemplates(client, userId);
       const metrics = await listDailyMetrics(
         client,
-        LOCAL_SEED_USER_ID,
+        userId,
         monthStartIso(yearMonth),
         monthEndIso(yearMonth),
       );
-      const estimate = await nutritionEstimate(client, LOCAL_SEED_USER_ID, today);
-      const goals = await listGoals(client, LOCAL_SEED_USER_ID, { today, foodPhase: estimate.phase });
+      const estimate = await nutritionEstimate(client, userId, today);
+      const goals = await listGoals(client, userId, { today, foodPhase: estimate.phase });
       const { rows: lastRows } = await client.query<{ performed_on: string | null }>(
         `SELECT max(performed_on)::text AS performed_on
          FROM workouts
          WHERE user_id = $1::uuid
            AND status IN ('historical_unclassified', 'completed_as_prescribed', 'modified', 'supplemental')`,
-        [LOCAL_SEED_USER_ID],
+        [userId],
       );
       return {
         workouts,

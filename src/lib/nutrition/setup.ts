@@ -1,4 +1,5 @@
 import type pg from "pg";
+import type { OnboardingAnswers } from "../onboarding/types";
 import {
   advancePhase,
   goalNeedsBulkWeight,
@@ -9,6 +10,7 @@ import {
   type GoalIntensity,
   type GoalPhase,
 } from "./plan";
+import { foodGoalFromTraining } from "./outlook";
 
 export type { FoodGoal, GoalIntensity };
 
@@ -20,7 +22,7 @@ export interface NutritionOverrides {
 }
 
 export interface NutritionProfile {
-  sex: "male" | "female";
+  sex: "male" | "female" | "unspecified";
   ageYears: number;
   heightCm: number;
   weight: number;
@@ -66,7 +68,8 @@ export function parseOverrides(raw: unknown): NutritionOverrides {
 
 export function parseNutritionProfile(raw: unknown): NutritionProfile {
   const body = raw && typeof raw === "object" ? (raw as Record<string, unknown>) : {};
-  const sex = body.sex === "female" || body.sex === "male" ? body.sex : null;
+  const sex =
+    body.sex === "female" || body.sex === "male" || body.sex === "unspecified" ? body.sex : null;
   const ageYears = num(body.ageYears);
   const heightCm = num(body.heightCm);
   const weight = num(body.weight);
@@ -137,6 +140,59 @@ async function writeNutritionProfile(client: pg.PoolClient, userId: string, prof
      WHERE id = $1::uuid`,
     [userId, JSON.stringify(profile)],
   );
+}
+
+export function nutritionDraftFromOnboarding(
+  answers: Pick<
+    OnboardingAnswers,
+    "sex" | "ageYears" | "heightCm" | "bodyWeight" | "bodyWeightUnit" | "goal" | "intensity" | "cutWeight" | "bulkWeight"
+  >,
+  current?: NutritionProfile | null,
+): Record<string, unknown> | null {
+  if (answers.ageYears == null || answers.heightCm == null) return null;
+  const goal = foodGoalFromTraining(answers.goal);
+  return {
+    sex: answers.sex,
+    ageYears: answers.ageYears,
+    heightCm: answers.heightCm,
+    weight: answers.bodyWeight,
+    weightUnit: answers.bodyWeightUnit,
+    goal,
+    intensity: answers.intensity ?? current?.intensity ?? "steady",
+    cutWeight: goalNeedsCutWeight(goal) ? (answers.cutWeight ?? current?.cutWeight ?? null) : null,
+    bulkWeight: goalNeedsBulkWeight(goal) ? (answers.bulkWeight ?? current?.bulkWeight ?? null) : null,
+    overrides: current?.overrides ?? emptyOverrides(),
+  };
+}
+
+export async function saveNutritionFromOnboarding(
+  client: pg.PoolClient,
+  userId: string,
+  answers: OnboardingAnswers,
+): Promise<NutritionProfile | null> {
+  const current = await loadNutritionProfile(client, userId);
+  const draft = nutritionDraftFromOnboarding(answers, current);
+  if (!draft) return current;
+  return saveNutritionProfile(client, userId, draft);
+}
+
+export async function ensureNutritionFromOnboarding(
+  client: pg.PoolClient,
+  userId: string,
+  preferences: unknown,
+): Promise<NutritionProfile | null> {
+  const current = readNutritionProfile(preferences);
+  if (current) return current;
+  const root = preferences && typeof preferences === "object" ? (preferences as Record<string, unknown>) : {};
+  const onboarding = root.onboarding as OnboardingAnswers | undefined;
+  if (!onboarding) return null;
+  const draft = nutritionDraftFromOnboarding(onboarding, null);
+  if (!draft) return null;
+  try {
+    return await saveNutritionProfile(client, userId, draft);
+  } catch {
+    return null;
+  }
 }
 
 export async function saveNutritionProfile(

@@ -1,10 +1,12 @@
+import { requirePageUserId } from "@/lib/auth/session";
 import Link from "next/link";
 import { listImportBatches, tryDb } from "@/lib/db/queries";
 
 export const dynamic = "force-dynamic";
 
 export default async function ImportPage() {
-  const result = await tryDb(() => listImportBatches());
+  const userId = await requirePageUserId();
+  const result = await tryDb(() => listImportBatches(userId));
 
   return (
     <div className="space-y-8">

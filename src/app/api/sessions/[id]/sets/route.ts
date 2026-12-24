@@ -1,11 +1,14 @@
+import { requireApiUser } from "@/lib/auth/session";
 import { NextResponse } from "next/server";
 import { withClient } from "@/lib/db/client";
-import { LOCAL_SEED_USER_ID } from "@/lib/db/seed";
 import { logSessionSet } from "@/lib/sessions/logSet";
 
 export const dynamic = "force-dynamic";
 
 export async function POST(req: Request, ctx: { params: Promise<{ id: string }> }) {
+  const auth = await requireApiUser();
+  if (!auth.ok) return auth.response;
+  const userId = auth.userId;
   // workout id is validated indirectly via workout_exercise ownership in logSessionSet
   await ctx.params;
 
@@ -31,7 +34,7 @@ export async function POST(req: Request, ctx: { params: Promise<{ id: string }> 
 
   try {
     const result = await withClient((client) =>
-      logSessionSet(client, LOCAL_SEED_USER_ID, {
+      logSessionSet(client, userId, {
         workoutExerciseId: body.workoutExerciseId!,
         weight: body.weight,
         reps: body.reps,

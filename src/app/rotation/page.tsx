@@ -1,6 +1,6 @@
+import { requirePageUserId } from "@/lib/auth/session";
 import Link from "next/link";
 import { withTransaction } from "@/lib/db/client";
-import { LOCAL_SEED_USER_ID } from "@/lib/db/seed";
 import { tryDb } from "@/lib/db/queries";
 import { ensureActiveRotation } from "@/lib/rotations/rotations";
 import { listTemplates } from "@/lib/templates/templates";
@@ -9,10 +9,11 @@ import { RotationBoard } from "./RotationBoard";
 export const dynamic = "force-dynamic";
 
 export default async function RotationPage() {
+  const userId = await requirePageUserId();
   const result = await tryDb(() =>
     withTransaction(async (client) => {
-      const rotation = await ensureActiveRotation(client, LOCAL_SEED_USER_ID);
-      const templates = await listTemplates(client, LOCAL_SEED_USER_ID);
+      const rotation = await ensureActiveRotation(client, userId);
+      const templates = await listTemplates(client, userId);
       return { rotation, templates };
     }),
   );

@@ -1,11 +1,14 @@
+import { requireApiUser } from "@/lib/auth/session";
 import { NextResponse } from "next/server";
 import { withTransaction } from "@/lib/db/client";
-import { LOCAL_SEED_USER_ID } from "@/lib/db/seed";
 import { parseMyFitnessPalCsv } from "@/lib/nutrition/mfp";
 
 export const dynamic = "force-dynamic";
 
 export async function POST(req: Request) {
+  const auth = await requireApiUser();
+  if (!auth.ok) return auth.response;
+  const userId = auth.userId;
   let body: { csv?: string };
   try {
     body = (await req.json()) as { csv?: string };
@@ -27,7 +30,7 @@ export async function POST(req: Request) {
              fat_g = COALESCE(EXCLUDED.fat_g, daily_metrics.fat_g),
              source = 'myfitnesspal',
              updated_at = now()`,
-          [LOCAL_SEED_USER_ID, day.date, day.calories == null ? null : Math.round(day.calories), day.proteinG, day.carbsG, day.fatG],
+          [userId, day.date, day.calories == null ? null : Math.round(day.calories), day.proteinG, day.carbsG, day.fatG],
         );
       }
     });

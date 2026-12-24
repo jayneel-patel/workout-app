@@ -1,6 +1,6 @@
+import { requirePageUserId } from "@/lib/auth/session";
 import Link from "next/link";
 import { withClient } from "@/lib/db/client";
-import { LOCAL_SEED_USER_ID } from "@/lib/db/seed";
 import { tryDb } from "@/lib/db/queries";
 import { loadUserExercises, proposeMerges } from "@/lib/exercises/proposeMerges";
 import { exerciseSlug } from "@/lib/exercises/slugs";
@@ -8,9 +8,10 @@ import { exerciseSlug } from "@/lib/exercises/slugs";
 export const dynamic = "force-dynamic";
 
 export default async function ExercisesPage() {
+  const userId = await requirePageUserId();
   const result = await tryDb(() =>
     withClient(async (client) => {
-      const exercises = await loadUserExercises(client, LOCAL_SEED_USER_ID);
+      const exercises = await loadUserExercises(client, userId);
       const proposals = proposeMerges(exercises).filter((p) => p.confidence !== "low");
       return { exercises, proposals };
     }),

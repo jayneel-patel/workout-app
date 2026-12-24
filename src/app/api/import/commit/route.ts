@@ -1,9 +1,9 @@
+import { requireApiUser } from "@/lib/auth/session";
 import { NextResponse } from "next/server";
 import { assignWorkoutGyms } from "@/lib/catalog/gyms";
 import { applyVariantsFromImports } from "@/lib/catalog/variants";
 import { withTransaction } from "@/lib/db/client";
 import { loadProjectEnv } from "@/lib/db/env";
-import { LOCAL_SEED_USER_ID } from "@/lib/db/seed";
 import { commitNotesFile } from "@/lib/import/commitNotes";
 import { invalidateUserHistoryCache } from "@/lib/sessions/historyCache";
 
@@ -13,6 +13,9 @@ export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
 
 export async function POST(req: Request) {
+  const auth = await requireApiUser();
+  if (!auth.ok) return auth.response;
+  const userId = auth.userId;
   try {
     const body = (await req.json()) as { fileName?: string; text?: string; userId?: string; confirm?: boolean };
     if (!body.confirm) {
@@ -27,7 +30,6 @@ export async function POST(req: Request) {
       return NextResponse.json({ error: "File too large (8MB max)" }, { status: 400 });
     }
 
-    const userId = body.userId ?? LOCAL_SEED_USER_ID;
     const result = await commitNotesFile({
       userId,
       fileName,

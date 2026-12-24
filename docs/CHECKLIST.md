@@ -106,5 +106,8 @@ Legend: [x] done · [~] in progress · [ ] todo · [?] waiting on user
 - [x] Apple Health import
 
 ## Accounts
-- [ ] Login, profiles, and per-user data so other people can use the app
-- Schema already keys rows by `user_id`. The UI still uses the seed profile.
+- [x] Login, profiles, and per-user data so other people can use the app
+- Sign up with a username or an email, then add the other one later. Sign in with either. Phone waits until a number can be verified.
+- The owner username or email claims the saved history and becomes admin. Set `OWNER_USERNAME` or `OWNER_EMAIL` before that first owner signup.
+- Recovery codes reset a password. Admin can lock a member account or issue a reset code. Admin does not open another person’s workouts or food.
+- Apply `018_accounts.sql` and `019_account_identities.sql` locally and on production before deploying this build.

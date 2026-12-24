@@ -1,10 +1,10 @@
 # Progress handoff
 
 **Updated:** 2026-12-23  
-**Phase:** 4–6 built locally · accounts still later  
+**Phase:** 4–6 built locally · accounts built locally
 **Local DB:** Docker Postgres `localhost:5433` · seed user `00000000-0000-4000-8000-000000000001`
 
-**Local migrate:** `014` through `017_analytics_published_sessions.sql` applied on Docker only. Production still needs `npm run db:migrate` against the Supabase URL before this build is deployed. Charts now include published sessions logged in the app and later imports that were never signed off.
+**Local migrate:** apply `018_accounts.sql` and `019_account_identities.sql` locally with `npm run db:migrate`, and on production against the Supabase URL, before this build is deployed. Set `OWNER_USERNAME` or `OWNER_EMAIL` in local `.env` and in Vercel before the owner signs up. That first matching signup claims the history already saved and becomes admin. Other accounts start empty.
 
 **Dev server:** may be running on `:3000`.
 
@@ -12,8 +12,8 @@
 
 ## Next (priority order)
 
-1. Deploy the combined calendar, optional daily macros, removal of whole-workout move, and workout delete. Charts still need `017` migrated on production.
-2. Accounts, profiles, and login so other people can keep their own data
+1. Set `OWNER_USERNAME` or `OWNER_EMAIL`, run `npm run db:migrate` for `018` and `019` locally and on production, then deploy accounts.
+2. Owner signs up with that username or email to keep the existing history. Friends sign up with their own username or email.
 
 ---
 

@@ -1,11 +1,13 @@
+import { requirePageUserId } from "@/lib/auth/session";
 import Link from "next/link";
 import { listGyms, listTopVariants, tryDb } from "@/lib/db/queries";
 
 export const dynamic = "force-dynamic";
 
 export default async function CatalogPage() {
+  const userId = await requirePageUserId();
   const result = await tryDb(async () => {
-    const [gyms, variants] = await Promise.all([listGyms(), listTopVariants()]);
+    const [gyms, variants] = await Promise.all([listGyms(userId), listTopVariants(userId)]);
     return { gyms, variants };
   });
 

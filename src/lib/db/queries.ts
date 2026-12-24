@@ -1,7 +1,6 @@
 import type pg from "pg";
 import { formatCardioBout, formatCardioSummary, type CardioBout } from "../workouts/cardio";
 import { getPool } from "./client";
-import { LOCAL_SEED_USER_ID } from "./seed";
 
 export interface AppStats {
   workouts: number;
@@ -24,8 +23,7 @@ export interface ImportBatchRow {
   committedAt: string | null;
 }
 
-/** Phase 1: read the local seed profile until Auth lands. */
-export async function getSeedUserStats(userId = LOCAL_SEED_USER_ID): Promise<AppStats> {
+export async function getSeedUserStats(userId: string): Promise<AppStats> {
   const pool = getPool();
   const { rows } = await pool.query<{
     workouts: string;
@@ -60,7 +58,7 @@ export async function getSeedUserStats(userId = LOCAL_SEED_USER_ID): Promise<App
   };
 }
 
-export async function listImportBatches(userId = LOCAL_SEED_USER_ID): Promise<ImportBatchRow[]> {
+export async function listImportBatches(userId: string): Promise<ImportBatchRow[]> {
   const pool = getPool();
   const { rows } = await pool.query<{
     import_batch_id: string;
@@ -174,7 +172,7 @@ export interface WorkoutDetail {
 }
 
 export async function listRecentWorkouts(
-  userId = LOCAL_SEED_USER_ID,
+  userId: string,
   limit = 40,
 ): Promise<WorkoutListItem[]> {
   const pool = getPool();
@@ -323,7 +321,7 @@ async function attachCardioSummaries(
   }));
 }
 
-export async function listGyms(userId = LOCAL_SEED_USER_ID): Promise<GymRow[]> {
+export async function listGyms(userId: string): Promise<GymRow[]> {
   const pool = getPool();
   const { rows } = await pool.query<{
     id: string;
@@ -351,7 +349,7 @@ export async function listGyms(userId = LOCAL_SEED_USER_ID): Promise<GymRow[]> {
 }
 
 export async function listTopVariants(
-  userId = LOCAL_SEED_USER_ID,
+  userId: string,
   limit = 40,
 ): Promise<VariantRow[]> {
   const pool = getPool();
@@ -440,7 +438,7 @@ export async function resolveExerciseId(
 
 export async function getWorkoutDetail(
   workoutId: string,
-  userId = LOCAL_SEED_USER_ID,
+  userId: string,
 ): Promise<WorkoutDetail | null> {
   const pool = getPool();
   const { rows: head } = await pool.query<{

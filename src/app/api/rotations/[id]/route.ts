@@ -1,11 +1,14 @@
+import { requireApiUser } from "@/lib/auth/session";
 import { NextResponse } from "next/server";
 import { withTransaction } from "@/lib/db/client";
-import { LOCAL_SEED_USER_ID } from "@/lib/db/seed";
 import { updateRotation, type ModifiedWorkoutRule } from "@/lib/rotations/rotations";
 
 export const dynamic = "force-dynamic";
 
 export async function PATCH(req: Request, ctx: { params: Promise<{ id: string }> }) {
+  const auth = await requireApiUser();
+  if (!auth.ok) return auth.response;
+  const userId = auth.userId;
   const { id } = await ctx.params;
   let body: {
     name?: string;
@@ -21,7 +24,7 @@ export async function PATCH(req: Request, ctx: { params: Promise<{ id: string }>
 
   try {
     const rotation = await withTransaction((client) =>
-      updateRotation(client, LOCAL_SEED_USER_ID, id, body),
+      updateRotation(client, userId, id, body),
     );
     return NextResponse.json({ rotation });
   } catch (err) {

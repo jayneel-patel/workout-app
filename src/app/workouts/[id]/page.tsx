@@ -1,7 +1,7 @@
+import { requirePageUserId } from "@/lib/auth/session";
 import Link from "next/link";
 import { notFound, redirect } from "next/navigation";
 import { getWorkoutDetail, resolveWorkoutId, tryDb } from "@/lib/db/queries";
-import { LOCAL_SEED_USER_ID } from "@/lib/db/seed";
 import { formatDay } from "@/lib/format/date";
 import { parseWorkoutParam, workoutPath } from "@/lib/workouts/paths";
 import { EditableWorkoutTitle } from "@/components/EditableWorkoutTitle";
@@ -28,6 +28,7 @@ function formatLoggedSegment(s: {
 export const dynamic = "force-dynamic";
 
 export default async function WorkoutDetailPage({ params }: { params: Promise<{ id: string }> }) {
+  const userId = await requirePageUserId();
   const { id: raw } = await params;
   const parsed = parseWorkoutParam(raw);
 
@@ -35,12 +36,12 @@ export default async function WorkoutDetailPage({ params }: { params: Promise<{ 
 
   const resolved = await tryDb(async () => {
     if (parsed.kind === "uuid") {
-      const detail = await getWorkoutDetail(parsed.id);
+      const detail = await getWorkoutDetail(parsed.id, userId);
       return detail ? { detail, canonical: workoutPath(detail.performedOn, detail.sessionOrdinal) } : null;
     }
-    const workoutId = await resolveWorkoutId(LOCAL_SEED_USER_ID, parsed.performedOn, parsed.sessionOrdinal);
+    const workoutId = await resolveWorkoutId(userId, parsed.performedOn, parsed.sessionOrdinal);
     if (!workoutId) return null;
-    const detail = await getWorkoutDetail(workoutId);
+    const detail = await getWorkoutDetail(workoutId, userId);
     return detail
       ? { detail, canonical: workoutPath(detail.performedOn, detail.sessionOrdinal) }
       : null;

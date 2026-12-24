@@ -1,7 +1,7 @@
+import { requirePageUserId } from "@/lib/auth/session";
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import { withClient } from "@/lib/db/client";
-import { LOCAL_SEED_USER_ID } from "@/lib/db/seed";
 import { tryDb } from "@/lib/db/queries";
 import { getTemplate } from "@/lib/templates/templates";
 import { ArchiveButton } from "./ArchiveButton";
@@ -14,9 +14,10 @@ export default async function TemplateDetailPage({
 }: {
   params: Promise<{ id: string }>;
 }) {
+  const userId = await requirePageUserId();
   const { id } = await params;
   const result = await tryDb(() =>
-    withClient((client) => getTemplate(client, LOCAL_SEED_USER_ID, id)),
+    withClient((client) => getTemplate(client, userId, id)),
   );
 
   if (!result.ok) {

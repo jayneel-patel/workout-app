@@ -1,8 +1,8 @@
+import { requirePageUserId } from "@/lib/auth/session";
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import { listPickerExercises } from "@/lib/catalog/pickerCatalog";
 import { withClient } from "@/lib/db/client";
-import { LOCAL_SEED_USER_ID } from "@/lib/db/seed";
 import { tryDb } from "@/lib/db/queries";
 import { formatDay } from "@/lib/format/date";
 import { matchVariantId } from "@/lib/sessions/matchVariant";
@@ -15,10 +15,11 @@ import { SessionRunner } from "./SessionRunner";
 export const dynamic = "force-dynamic";
 
 export default async function SessionPage({ params }: { params: Promise<{ id: string }> }) {
+  const userId = await requirePageUserId();
   const { id } = await params;
   const result = await tryDb(() =>
     withClient(async (client) => {
-      const session = await getActiveSession(client, LOCAL_SEED_USER_ID, id);
+      const session = await getActiveSession(client, userId, id);
       if (!session) return null;
 
       // Load all variants for this session's exercises in ONE batched query.
@@ -34,7 +35,7 @@ export default async function SessionPage({ params }: { params: Promise<{ id: st
            FROM exercise_variants
            WHERE user_id = $1::uuid AND exercise_id = ANY($2::uuid[])
            ORDER BY lower(name)`,
-          [LOCAL_SEED_USER_ID, exerciseIds],
+          [userId, exerciseIds],
         );
         for (const v of vRows) {
           (variantsByExercise[v.exercise_id] ??= []).push({ id: v.id, name: v.name });
@@ -52,7 +53,7 @@ export default async function SessionPage({ params }: { params: Promise<{ id: st
         if (isDraft && matched && matched !== ex.variantId) {
           const updated = await updateWorkoutExerciseVariant(
             client,
-            LOCAL_SEED_USER_ID,
+            userId,
             session.workoutId,
             ex.workoutExerciseId,
             matched,
@@ -68,7 +69,7 @@ export default async function SessionPage({ params }: { params: Promise<{ id: st
       return {
         session,
         variantsByExercise,
-        catalog: await listPickerExercises(client, LOCAL_SEED_USER_ID),
+        catalog: await listPickerExercises(client, userId),
       };
     }),
   );

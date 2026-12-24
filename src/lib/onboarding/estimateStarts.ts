@@ -1,3 +1,5 @@
+import { trainingRepGoal } from "../nutrition/outlook";
+import { hasEquipmentCapability } from "./equipment";
 import type { ExperienceLevel, OnboardingAnswers, Sex, StartingLoad } from "./types";
 
 /**
@@ -16,18 +18,18 @@ type Family = {
 };
 
 const FAMILIES: Family[] = [
-  { family: "squat", label: "Squat / leg press", bwFrac: 0.75, needs: ["barbell", "machines", "smith"] },
-  { family: "hinge", label: "RDL / hinge", bwFrac: 0.55, needs: ["barbell", "dumbbell"] },
-  { family: "bench_press", label: "Bench press", bwFrac: 0.55, needs: ["barbell", "dumbbell", "smith"] },
+  { family: "squat", label: "Squat or leg press", bwFrac: 0.75, needs: ["barbell", "machines", "smith"] },
+  { family: "hinge", label: "Hip hinge, like a deadlift", bwFrac: 0.55, needs: ["barbell", "dumbbell"] },
+  { family: "bench_press", label: "Chest press", bwFrac: 0.55, needs: ["barbell", "dumbbell", "smith"] },
   { family: "overhead_press", label: "Shoulder press", bwFrac: 0.35, needs: ["barbell", "dumbbell", "machines"] },
-  { family: "row", label: "Row", bwFrac: 0.5, needs: ["barbell", "dumbbell", "cable", "machines"] },
-  { family: "pulldown", label: "Lat pulldown / pull-up", bwFrac: 0.45, needs: ["cable", "machines", "bodyweight"] },
+  { family: "row", label: "Rowing pull", bwFrac: 0.5, needs: ["barbell", "dumbbell", "cable", "machines"] },
+  { family: "pulldown", label: "Pull-down or pull-up", bwFrac: 0.45, needs: ["cable", "machines", "bodyweight"] },
   { family: "chest_fly", label: "Chest fly", bwFrac: 0.2, needs: ["dumbbell", "cable", "machines"] },
-  { family: "curl", label: "Curl", bwFrac: 0.18, needs: ["dumbbell", "barbell", "cable"] },
-  { family: "tricep", label: "Tricep pushdown / extension", bwFrac: 0.2, needs: ["cable", "dumbbell", "machines"] },
-  { family: "lateral_raise", label: "Lateral raise", bwFrac: 0.08, needs: ["dumbbell", "cable"] },
-  { family: "shrug", label: "Shrug", bwFrac: 0.45, needs: ["dumbbell", "barbell", "machines"] },
-  { family: "core", label: "Cable / weighted core", bwFrac: 0.15, needs: ["cable", "machines", "bodyweight"] },
+  { family: "curl", label: "Arm curl", bwFrac: 0.18, needs: ["dumbbell", "barbell", "cable"] },
+  { family: "tricep", label: "Triceps press", bwFrac: 0.2, needs: ["cable", "dumbbell", "machines"] },
+  { family: "lateral_raise", label: "Side raise", bwFrac: 0.08, needs: ["dumbbell", "cable"] },
+  { family: "shrug", label: "Shoulder shrug", bwFrac: 0.45, needs: ["dumbbell", "barbell", "machines"] },
+  { family: "core", label: "Core exercise", bwFrac: 0.15, needs: ["cable", "machines", "bodyweight"] },
 ];
 
 const EXP_MULT: Record<ExperienceLevel, number> = {
@@ -43,7 +45,7 @@ const SEX_MULT: Record<Sex, number> = {
   unspecified: 0.85,
 };
 
-const GOAL_REP: Record<OnboardingAnswers["goal"], number> = {
+const GOAL_REP: Record<"strength" | "hypertrophy" | "general" | "fat_loss", number> = {
   strength: 6,
   hypertrophy: 10,
   general: 8,
@@ -59,11 +61,7 @@ function roundLoad(weight: number, unit: "lb" | "kg"): number {
 
 function hasEquipment(answers: OnboardingAnswers, needs?: Family["needs"]): boolean {
   if (!needs?.length) return true;
-  const eq = new Set(answers.equipment);
-  if (eq.has("home_minimal")) {
-    return needs.some((n) => n === "dumbbell" || n === "bodyweight");
-  }
-  return needs.some((n) => eq.has(n));
+  return hasEquipmentCapability(answers.equipment, needs);
 }
 
 export function estimateStartingLoads(answers: OnboardingAnswers): StartingLoad[] {
@@ -71,7 +69,7 @@ export function estimateStartingLoads(answers: OnboardingAnswers): StartingLoad[
   const bwKg = unit === "kg" ? answers.bodyWeight : answers.bodyWeight / 2.20462262;
   const bwInUnit = unit === "kg" ? bwKg : bwKg * 2.20462262;
   const mult = EXP_MULT[answers.experience] * SEX_MULT[answers.sex];
-  const reps = GOAL_REP[answers.goal];
+  const reps = GOAL_REP[trainingRepGoal(answers.goal)];
 
   const out: StartingLoad[] = [];
   for (const fam of FAMILIES) {

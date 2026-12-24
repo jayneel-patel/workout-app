@@ -1,11 +1,14 @@
+import { requireApiUser } from "@/lib/auth/session";
 import { NextResponse } from "next/server";
 import { withTransaction } from "@/lib/db/client";
-import { LOCAL_SEED_USER_ID } from "@/lib/db/seed";
 import { saveMeasurement } from "@/lib/nutrition/measurements";
 
 export const dynamic = "force-dynamic";
 
 export async function POST(req: Request) {
+  const auth = await requireApiUser();
+  if (!auth.ok) return auth.response;
+  const userId = auth.userId;
   let body: { measuredOn?: string; site?: string; value?: number; unit?: "cm" | "in"; notes?: string | null };
   try {
     body = await req.json();
@@ -14,7 +17,7 @@ export async function POST(req: Request) {
   }
   try {
     const measurement = await withTransaction((client) =>
-      saveMeasurement(client, LOCAL_SEED_USER_ID, {
+      saveMeasurement(client, userId, {
         measuredOn: body.measuredOn ?? "",
         site: body.site ?? "",
         value: Number(body.value),

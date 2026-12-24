@@ -1,8 +1,8 @@
+import { requirePageUserId } from "@/lib/auth/session";
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import { listPickerExercises } from "@/lib/catalog/pickerCatalog";
 import { withClient } from "@/lib/db/client";
-import { LOCAL_SEED_USER_ID } from "@/lib/db/seed";
 import { tryDb } from "@/lib/db/queries";
 import { getTemplate } from "@/lib/templates/templates";
 import { EditTemplateForm } from "./EditTemplateForm";
@@ -10,14 +10,15 @@ import { EditTemplateForm } from "./EditTemplateForm";
 export const dynamic = "force-dynamic";
 
 export default async function EditTemplatePage({ params }: { params: Promise<{ id: string }> }) {
+  const userId = await requirePageUserId();
   const { id } = await params;
   const result = await tryDb(() =>
     withClient(async (client) => {
-      const template = await getTemplate(client, LOCAL_SEED_USER_ID, id);
+      const template = await getTemplate(client, userId, id);
       if (!template) return null;
       return {
         template,
-        exercises: await listPickerExercises(client, LOCAL_SEED_USER_ID),
+        exercises: await listPickerExercises(client, userId),
       };
     }),
   );

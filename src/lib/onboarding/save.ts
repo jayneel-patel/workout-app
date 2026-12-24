@@ -1,6 +1,10 @@
 import type pg from "pg";
+import { saveNutritionFromOnboarding } from "../nutrition/setup";
 import { seedBeginnerTemplates, type SeedBeginnerResult } from "../templates/seedBeginner";
 import { estimateStartingLoads } from "./estimateStarts";
+import { foodGoalFromTraining } from "../nutrition/outlook";
+import { goalNeedsBulkWeight, goalNeedsCutWeight, goalNeedsIntensity } from "../nutrition/plan";
+import { isEquipmentOption } from "./equipment";
 import type { OnboardingAnswers, OnboardingProfileStored } from "./types";
 
 export function validateOnboardingAnswers(raw: unknown): OnboardingAnswers {
@@ -10,8 +14,31 @@ export function validateOnboardingAnswers(raw: unknown): OnboardingAnswers {
   if (!a.sex) throw new Error("sex is required");
   if (a.bodyWeight == null || !(Number(a.bodyWeight) > 0)) throw new Error("body weight is required");
   if (a.bodyWeightUnit !== "lb" && a.bodyWeightUnit !== "kg") throw new Error("bodyWeightUnit must be lb or kg");
-  if (!Array.isArray(a.equipment) || a.equipment.length === 0) throw new Error("Pick at least one equipment option");
+  if (a.heightCm == null || !(Number(a.heightCm) > 0)) throw new Error("height is required");
+  if (a.ageYears == null || !(Number(a.ageYears) >= 14 && Number(a.ageYears) <= 90)) {
+    throw new Error("Enter an age between 14 and 90");
+  }
+  const equipment = Array.isArray(a.equipment) ? a.equipment.filter(isEquipmentOption) : [];
+  if (!equipment.length) throw new Error("Pick at least one way you train");
   if (!a.goal) throw new Error("goal is required");
+  const goal = foodGoalFromTraining(String(a.goal));
+  const cutWeight = a.cutWeight == null || String(a.cutWeight) === "" ? null : Number(a.cutWeight);
+  const bulkWeight = a.bulkWeight == null || String(a.bulkWeight) === "" ? null : Number(a.bulkWeight);
+  if (goalNeedsCutWeight(goal) && (cutWeight == null || !(cutWeight > 0))) {
+    throw new Error("Enter a goal weight");
+  }
+  if (goalNeedsBulkWeight(goal) && (bulkWeight == null || !(bulkWeight > 0))) {
+    throw new Error(goal === "cut_then_build" ? "Enter the build-to weight" : "Enter a goal weight");
+  }
+  if (goal === "cut_then_build" && cutWeight != null && bulkWeight != null && bulkWeight <= cutWeight) {
+    throw new Error("The build-to weight needs to be above the cut-to weight");
+  }
+  const intensity =
+    a.intensity === "easy" || a.intensity === "faster" || a.intensity === "steady"
+      ? a.intensity
+      : goalNeedsIntensity(goal)
+        ? "steady"
+        : "steady";
   const days = Number(a.daysPerWeek ?? 3);
   if (!(days >= 1 && days <= 7)) throw new Error("daysPerWeek must be 1–7");
 
@@ -21,10 +48,13 @@ export function validateOnboardingAnswers(raw: unknown): OnboardingAnswers {
     sex: a.sex,
     bodyWeight: Number(a.bodyWeight),
     bodyWeightUnit: a.bodyWeightUnit,
-    heightCm: a.heightCm != null && Number(a.heightCm) > 0 ? Number(a.heightCm) : null,
-    ageYears: a.ageYears != null && Number(a.ageYears) > 0 ? Number(a.ageYears) : null,
-    equipment: a.equipment,
-    goal: a.goal,
+    heightCm: Number(a.heightCm),
+    ageYears: Math.round(Number(a.ageYears)),
+    equipment,
+    goal,
+    intensity,
+    cutWeight: goalNeedsCutWeight(goal) ? cutWeight : null,
+    bulkWeight: goalNeedsBulkWeight(goal) ? bulkWeight : null,
     daysPerWeek: days,
     sessionTitleStyle: a.sessionTitleStyle === "muscle_list" ? "muscle_list" : "ppl",
   };
@@ -69,6 +99,7 @@ export async function saveOnboarding(
   );
 
   const templates = await seedBeginnerTemplates(client, userId, answers);
+  await saveNutritionFromOnboarding(client, userId, answers);
 
   return { answers, startingLoads, completedAt, templates };
 }

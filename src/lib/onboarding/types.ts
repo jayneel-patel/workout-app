@@ -1,16 +1,29 @@
 export type ExperienceLevel = "beginner" | "novice" | "intermediate" | "advanced";
 export type Sex = "female" | "male" | "unspecified";
-export type TrainingGoal = "strength" | "hypertrophy" | "general" | "fat_loss";
+export type TrainingGoal = "weight_loss" | "fat_loss" | "muscle" | "health" | "cut_then_build";
 export type TitleStylePref = "muscle_list" | "ppl";
 
 export type EquipmentOption =
   | "barbell"
   | "dumbbell"
+  | "ez_bar"
+  | "kettlebell"
   | "cable"
   | "machines"
+  | "plate_loaded"
   | "smith"
+  | "leg_press"
   | "bodyweight"
+  | "pullup_bar"
+  | "dip_station"
+  | "treadmill"
+  | "bike"
+  | "elliptical"
+  | "rower"
+  | "stair_climber"
   | "home_minimal";
+
+export type TrainingCategory = "cardio" | "freeweight" | "machine" | "bodyweight";
 
 export interface OnboardingAnswers {
   displayName?: string;
@@ -24,6 +37,9 @@ export interface OnboardingAnswers {
   ageYears?: number | null;
   equipment: EquipmentOption[];
   goal: TrainingGoal;
+  intensity?: "easy" | "steady" | "faster";
+  cutWeight?: number | null;
+  bulkWeight?: number | null;
   daysPerWeek: number;
   sessionTitleStyle: TitleStylePref;
 }

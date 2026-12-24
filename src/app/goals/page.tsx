@@ -1,5 +1,5 @@
+import { requirePageUserId } from "@/lib/auth/session";
 import { withClient } from "@/lib/db/client";
-import { LOCAL_SEED_USER_ID } from "@/lib/db/seed";
 import { tryDb } from "@/lib/db/queries";
 import { listPickerExercises } from "@/lib/catalog/pickerCatalog";
 import { listGoals } from "@/lib/goals/goals";
@@ -11,13 +11,14 @@ import { GoalForm, GoalStatusButton } from "./GoalForm";
 export const dynamic = "force-dynamic";
 
 export default async function GoalsPage() {
+  const userId = await requirePageUserId();
   const result = await tryDb(() =>
     withClient(async (client) => {
       const today = todayIso();
-      const food = await nutritionEstimate(client, LOCAL_SEED_USER_ID, today);
+      const food = await nutritionEstimate(client, userId, today);
       return {
-        goals: await listGoals(client, LOCAL_SEED_USER_ID, { today, foodPhase: food.phase }),
-        exercises: await listPickerExercises(client, LOCAL_SEED_USER_ID),
+        goals: await listGoals(client, userId, { today, foodPhase: food.phase }),
+        exercises: await listPickerExercises(client, userId),
       };
     }),
   );

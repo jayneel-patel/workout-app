@@ -1,6 +1,6 @@
+import { requireApiUser } from "@/lib/auth/session";
 import { NextResponse } from "next/server";
 import { loadProjectEnv } from "@/lib/db/env";
-import { LOCAL_SEED_USER_ID } from "@/lib/db/seed";
 import {
   commitSingleWorkoutNotes,
   previewSingleWorkoutNotes,
@@ -14,6 +14,9 @@ export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
 
 export async function POST(req: Request) {
+  const auth = await requireApiUser();
+  if (!auth.ok) return auth.response;
+  const userId = auth.userId;
   let body: {
     text?: string;
     date?: string;
@@ -31,13 +34,13 @@ export async function POST(req: Request) {
 
   try {
     if (!body.confirm) {
-      const preview = await previewSingleWorkoutNotes(LOCAL_SEED_USER_ID, text, date);
+      const preview = await previewSingleWorkoutNotes(userId, text, date);
       return NextResponse.json({ preview });
     }
-    const result = await commitSingleWorkoutNotes(LOCAL_SEED_USER_ID, text, date, {
+    const result = await commitSingleWorkoutNotes(userId, text, date, {
       replaceExisting: Boolean(body.replaceExisting),
     });
-    invalidateUserHistoryCache(LOCAL_SEED_USER_ID);
+    invalidateUserHistoryCache(userId);
     return NextResponse.json({ ok: true, ...result }, { status: 201 });
   } catch (err) {
     const message = err instanceof Error ? err.message : "Could not import that workout";

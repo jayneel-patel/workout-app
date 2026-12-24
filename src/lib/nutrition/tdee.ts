@@ -1,4 +1,4 @@
-export type Sex = "male" | "female";
+export type Sex = "male" | "female" | "unspecified";
 export type ActivityLevel = "sedentary" | "light" | "moderate" | "active" | "very_active";
 export type CalorieGoal = "cut" | "maintain" | "gain";
 
@@ -30,6 +30,7 @@ export function estimateBmr(input: {
   if (!input.sex || input.ageYears == null || input.heightCm == null || input.weightKg == null) return null;
   if (!(input.ageYears > 0) || !(input.heightCm > 0) || !(input.weightKg > 0)) return null;
   const base = 10 * input.weightKg + 6.25 * input.heightCm - 5 * input.ageYears;
+  if (input.sex === "unspecified") return Math.round(base - 78);
   return Math.round(input.sex === "male" ? base + 5 : base - 161);
 }
 
@@ -50,6 +51,17 @@ export function activityFromWeeklyDays(daysPerWeek: number): ActivityLevel {
   if (daysPerWeek <= 4) return "moderate";
   if (daysPerWeek <= 6) return "active";
   return "very_active";
+}
+
+/** Each extra training day raises expenditure. 0 days is 1.2, 7 days is 1.9. */
+export function activityMultiplierFromWeeklyDays(daysPerWeek: number): number {
+  const days = Math.min(7, Math.max(0, daysPerWeek));
+  return Math.round((1.2 + days * 0.1) * 1000) / 1000;
+}
+
+export function estimateTdeeFromWeeklyDays(bmr: number | null, daysPerWeek: number | null): number | null {
+  if (bmr == null || daysPerWeek == null) return null;
+  return Math.round(bmr * activityMultiplierFromWeeklyDays(daysPerWeek));
 }
 
 export function goalFromTrainingGoal(goal: string | null | undefined): CalorieGoal {

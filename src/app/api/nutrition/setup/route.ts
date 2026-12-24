@@ -1,6 +1,6 @@
+import { requireApiUser } from "@/lib/auth/session";
 import { NextResponse } from "next/server";
 import { withTransaction } from "@/lib/db/client";
-import { LOCAL_SEED_USER_ID } from "@/lib/db/seed";
 import {
   clearNutritionProfile,
   heightCmFromFeet,
@@ -19,6 +19,9 @@ function heightFromBody(body: Record<string, unknown>): number | null {
 }
 
 export async function PUT(req: Request) {
+  const auth = await requireApiUser();
+  if (!auth.ok) return auth.response;
+  const userId = auth.userId;
   let body: Record<string, unknown>;
   try {
     body = (await req.json()) as Record<string, unknown>;
@@ -29,12 +32,12 @@ export async function PUT(req: Request) {
   try {
     if (body.overridesOnly) {
       const profile = await withTransaction((client) =>
-        saveNutritionOverrides(client, LOCAL_SEED_USER_ID, body.overrides ?? body),
+        saveNutritionOverrides(client, userId, body.overrides ?? body),
       );
       return NextResponse.json({ profile });
     }
     const profile = await withTransaction((client) =>
-      saveNutritionProfile(client, LOCAL_SEED_USER_ID, { ...body, heightCm: heightFromBody(body) }),
+      saveNutritionProfile(client, userId, { ...body, heightCm: heightFromBody(body) }),
     );
     return NextResponse.json({ profile });
   } catch (err) {
@@ -44,6 +47,9 @@ export async function PUT(req: Request) {
 }
 
 export async function DELETE() {
-  await withTransaction((client) => clearNutritionProfile(client, LOCAL_SEED_USER_ID));
+  const auth = await requireApiUser();
+  if (!auth.ok) return auth.response;
+  const userId = auth.userId;
+  await withTransaction((client) => clearNutritionProfile(client, userId));
   return NextResponse.json({ ok: true });
 }

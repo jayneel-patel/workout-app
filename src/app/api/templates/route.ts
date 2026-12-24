@@ -1,16 +1,22 @@
+import { requireApiUser } from "@/lib/auth/session";
 import { NextResponse } from "next/server";
 import { withClient } from "@/lib/db/client";
-import { LOCAL_SEED_USER_ID } from "@/lib/db/seed";
 import { createTemplate, listTemplates } from "@/lib/templates/templates";
 
 export const dynamic = "force-dynamic";
 
 export async function GET() {
-  const templates = await withClient((client) => listTemplates(client, LOCAL_SEED_USER_ID));
+  const auth = await requireApiUser();
+  if (!auth.ok) return auth.response;
+  const userId = auth.userId;
+  const templates = await withClient((client) => listTemplates(client, userId));
   return NextResponse.json({ templates });
 }
 
 export async function POST(req: Request) {
+  const auth = await requireApiUser();
+  if (!auth.ok) return auth.response;
+  const userId = auth.userId;
   let body: unknown;
   try {
     body = await req.json();
@@ -20,7 +26,7 @@ export async function POST(req: Request) {
 
   try {
     const template = await withClient((client) =>
-      createTemplate(client, LOCAL_SEED_USER_ID, body as Parameters<typeof createTemplate>[2]),
+      createTemplate(client, userId, body as Parameters<typeof createTemplate>[2]),
     );
     return NextResponse.json(template, { status: 201 });
   } catch (err) {

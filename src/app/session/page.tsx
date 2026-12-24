@@ -1,6 +1,6 @@
+import { requirePageUserId } from "@/lib/auth/session";
 import Link from "next/link";
 import { withTransaction } from "@/lib/db/client";
-import { LOCAL_SEED_USER_ID } from "@/lib/db/seed";
 import { tryDb } from "@/lib/db/queries";
 import { formatDay } from "@/lib/format/date";
 import { ensureActiveRotation } from "@/lib/rotations/rotations";
@@ -14,13 +14,14 @@ import { SkipSessionButton } from "./SkipSessionButton";
 export const dynamic = "force-dynamic";
 
 export default async function SessionHubPage() {
+  const userId = await requirePageUserId();
   const result = await tryDb(() =>
     withTransaction(async (client) => {
       // Any-day safety net: fill planned/in_progress rows that somehow have 0 exercises.
-      await healEmptySessionsForUser(client, LOCAL_SEED_USER_ID);
-      const templates = await listTemplates(client, LOCAL_SEED_USER_ID);
-      const suggestion = await suggestTodayTemplate(client, LOCAL_SEED_USER_ID);
-      const rotation = await ensureActiveRotation(client, LOCAL_SEED_USER_ID);
+      await healEmptySessionsForUser(client, userId);
+      const templates = await listTemplates(client, userId);
+      const suggestion = await suggestTodayTemplate(client, userId);
+      const rotation = await ensureActiveRotation(client, userId);
       const { rows: active } = await client.query<{
         id: string;
         title_raw: string | null;
@@ -36,7 +37,7 @@ export default async function SessionHubPage() {
            performed_on ASC,
            session_ordinal ASC
          LIMIT 20`,
-        [LOCAL_SEED_USER_ID],
+        [userId],
       );
       return { templates, active, suggestion, rotation };
     }),

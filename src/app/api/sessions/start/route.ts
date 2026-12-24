@@ -1,6 +1,6 @@
+import { requireApiUser } from "@/lib/auth/session";
 import { NextResponse } from "next/server";
 import { withTransaction } from "@/lib/db/client";
-import { LOCAL_SEED_USER_ID } from "@/lib/db/seed";
 import {
   startSessionFromTemplate,
   type SessionExercisePlanItem,
@@ -11,6 +11,9 @@ import { todayIso } from "@/lib/workouts/paths";
 export const dynamic = "force-dynamic";
 
 export async function POST(req: Request) {
+  const auth = await requireApiUser();
+  if (!auth.ok) return auth.response;
+  const userId = auth.userId;
   let body: {
     templateId?: string;
     performedOn?: string;
@@ -32,7 +35,7 @@ export async function POST(req: Request) {
 
   try {
     const result = await withTransaction((client) =>
-      startSessionFromTemplate(client, LOCAL_SEED_USER_ID, {
+      startSessionFromTemplate(client, userId, {
         templateId: body.templateId!,
         performedOn: body.performedOn ?? todayIso(),
         title: body.title,

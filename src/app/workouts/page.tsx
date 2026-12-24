@@ -1,7 +1,7 @@
+import { requirePageUserId } from "@/lib/auth/session";
 import Link from "next/link";
 import { withClient } from "@/lib/db/client";
 import { listWorkoutsInRange, tryDb } from "@/lib/db/queries";
-import { LOCAL_SEED_USER_ID } from "@/lib/db/seed";
 import { foodByDayFromMetrics, monthEndIso } from "@/lib/nutrition/calendarFood";
 import { listDailyMetrics } from "@/lib/nutrition/metrics";
 import { nutritionEstimate } from "@/lib/nutrition/profile";
@@ -21,25 +21,26 @@ export default async function WorkoutsPage({
 }: {
   searchParams: Promise<{ month?: string }>;
 }) {
+  const userId = await requirePageUserId();
   const sp = await searchParams;
   const today = todayIso();
   const yearMonth = parseYearMonth(sp.month, today);
   const result = await tryDb(() =>
     withClient(async (client) => {
       const workouts = await listWorkoutsInRange(
-        LOCAL_SEED_USER_ID,
+        userId,
         monthStartIso(yearMonth),
         nextMonthStartIso(yearMonth),
         client,
       );
-      const templates = await listTemplates(client, LOCAL_SEED_USER_ID);
+      const templates = await listTemplates(client, userId);
       const metrics = await listDailyMetrics(
         client,
-        LOCAL_SEED_USER_ID,
+        userId,
         monthStartIso(yearMonth),
         monthEndIso(yearMonth),
       );
-      const estimate = await nutritionEstimate(client, LOCAL_SEED_USER_ID, today);
+      const estimate = await nutritionEstimate(client, userId, today);
       return {
         workouts,
         templates: templates.map((t) => ({

@@ -14,3 +14,19 @@ export function clampToAnalyticsFloor(isoDate: string | null | undefined): strin
   if (!isoDate) return ANALYTICS_FLOOR_DATE;
   return isoDate < ANALYTICS_FLOOR_DATE ? ANALYTICS_FLOOR_DATE : isoDate;
 }
+
+/** The 2025 floor is only for accounts that actually have older imported history. */
+export async function analyticsFloorForUser(
+  client: { query: (sql: string, params?: unknown[]) => Promise<{ rows: unknown[] }> },
+  userId: string,
+): Promise<string | null> {
+  const { rows } = await client.query(
+    `SELECT 1
+     FROM workouts
+     WHERE user_id = $1::uuid
+       AND performed_on < $2::date
+     LIMIT 1`,
+    [userId, ANALYTICS_FLOOR_DATE],
+  );
+  return rows.length ? ANALYTICS_FLOOR_DATE : null;
+}

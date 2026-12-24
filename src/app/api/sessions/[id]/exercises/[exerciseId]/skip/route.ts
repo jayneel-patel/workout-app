@@ -1,6 +1,6 @@
+import { requireApiUser } from "@/lib/auth/session";
 import { NextResponse } from "next/server";
 import { withClient } from "@/lib/db/client";
-import { LOCAL_SEED_USER_ID } from "@/lib/db/seed";
 import { discardEmptyPlannedWorkout } from "@/lib/sessions/moveToNextDay";
 import { skipWorkoutExercise } from "@/lib/sessions/sessionExercises";
 
@@ -10,6 +10,9 @@ export async function POST(
   req: Request,
   ctx: { params: Promise<{ id: string; exerciseId: string }> },
 ) {
+  const auth = await requireApiUser();
+  if (!auth.ok) return auth.response;
+  const userId = auth.userId;
   const { id: workoutId, exerciseId: workoutExerciseId } = await ctx.params;
   let body: { reason?: string };
   try {
@@ -20,8 +23,8 @@ export async function POST(
   const reason = (body.reason ?? "other").trim() || "other";
 
   const result = await withClient(async (client) => {
-    const skipped = await skipWorkoutExercise(client, LOCAL_SEED_USER_ID, workoutId, workoutExerciseId, reason);
-    if (skipped.ok) await discardEmptyPlannedWorkout(client, LOCAL_SEED_USER_ID, workoutId);
+    const skipped = await skipWorkoutExercise(client, userId, workoutId, workoutExerciseId, reason);
+    if (skipped.ok) await discardEmptyPlannedWorkout(client, userId, workoutId);
     return skipped;
   });
   if (!result.ok) return NextResponse.json({ error: result.error }, { status: 400 });

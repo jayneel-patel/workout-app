@@ -9,9 +9,11 @@ import {
   startingPhase,
   weeklyWeightChange,
 } from "../../src/lib/nutrition/plan";
-import { parseNutritionProfile, readNutritionProfile } from "../../src/lib/nutrition/setup";
+import { foodGoalFromTraining, projectGoalOutlook } from "../../src/lib/nutrition/outlook";
+import { nutritionDraftFromOnboarding, parseNutritionProfile, readNutritionProfile } from "../../src/lib/nutrition/setup";
 import {
   activityFromWeeklyDays,
+  estimateTdeeFromWeeklyDays,
   calorieTarget,
   estimateBmr,
   estimateTdee,
@@ -57,6 +59,9 @@ describe("tdee estimates", () => {
 
   it("reads activity, goal, and protein from training and body weight", () => {
     expect(activityFromWeeklyDays(5)).toBe("active");
+    expect(estimateTdeeFromWeeklyDays(1800, 3)).toBeLessThan(estimateTdeeFromWeeklyDays(1800, 4)!);
+    expect(estimateTdeeFromWeeklyDays(1800, 4)).toBeLessThan(estimateTdeeFromWeeklyDays(1800, 5)!);
+    expect(estimateTdeeFromWeeklyDays(1800, 5)).toBeLessThan(estimateTdeeFromWeeklyDays(1800, 6)!);
     expect(goalFromTrainingGoal("hypertrophy")).toBe("gain");
     expect(proteinGuideG(180, "lb")).toBe(144);
   });
@@ -115,6 +120,52 @@ describe("food plan", () => {
         paceSource: "weigh_ins",
       }).date,
     ).toBeNull();
+  });
+
+  it("projects a lower future weight and expenditure on a cut", () => {
+    const cut = projectGoalOutlook({
+      sex: "female",
+      ageYears: 30,
+      heightCm: 165,
+      weight: 150,
+      weightUnit: "lb",
+      goal: "fat_loss",
+      daysPerWeek: 4,
+    });
+    const bulk = projectGoalOutlook({
+      sex: "female",
+      ageYears: 30,
+      heightCm: 165,
+      weight: 150,
+      weightUnit: "lb",
+      goal: "muscle",
+      daysPerWeek: 4,
+    });
+    expect(cut).not.toBeNull();
+    expect(bulk).not.toBeNull();
+    expect(cut!.calorieTarget).toBeLessThan(cut!.tdee);
+    expect(bulk!.calorieTarget).toBeGreaterThan(bulk!.tdee);
+    expect(cut!.futureWeight).toBeLessThan(150);
+    expect(cut!.futureTdee).toBeLessThan(cut!.tdee);
+    expect(bulk!.futureWeight).toBeGreaterThan(150);
+    expect(bulk!.futureTdee).toBeGreaterThan(bulk!.tdee);
+  });
+
+  it("builds the food plan from onboarding answers", () => {
+    expect(foodGoalFromTraining("fat_loss")).toBe("fat_loss");
+    expect(foodGoalFromTraining("hypertrophy")).toBe("muscle");
+    expect(foodGoalFromTraining("general")).toBe("health");
+    expect(foodGoalFromTraining("cut_then_build")).toBe("cut_then_build");
+    const draft = nutritionDraftFromOnboarding({
+      sex: "unspecified",
+      ageYears: 28,
+      heightCm: 170,
+      bodyWeight: 160,
+      bodyWeightUnit: "lb",
+      goal: "fat_loss",
+    });
+    expect(draft?.goal).toBe("fat_loss");
+    expect(parseNutritionProfile(draft).sex).toBe("unspecified");
   });
 });
 

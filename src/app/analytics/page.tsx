@@ -1,8 +1,9 @@
+import { requirePageUserId } from "@/lib/auth/session";
 import Link from "next/link";
+import { analyticsFloorForUser } from "@/lib/analytics/floor";
 import { getAnalyticsDashboard } from "@/lib/analytics/queries";
 import { parseDateRange } from "@/lib/analytics/range";
 import { withClient } from "@/lib/db/client";
-import { LOCAL_SEED_USER_ID } from "@/lib/db/seed";
 import { tryDb } from "@/lib/db/queries";
 import { analyticsExercisePath } from "@/lib/exercises/slugs";
 import { workoutPath } from "@/lib/workouts/paths";
@@ -15,12 +16,16 @@ export default async function AnalyticsPage({
 }: {
   searchParams: Promise<{ from?: string; to?: string; range?: string; muscle?: string }>;
 }) {
+  const userId = await requirePageUserId();
   const sp = await searchParams;
-  const range = parseDateRange(sp);
   const muscle = sp.muscle && sp.muscle !== "all" ? sp.muscle : undefined;
 
+  const floorResult = await tryDb(() => withClient((client) => analyticsFloorForUser(client, userId)));
+  const floor = floorResult.ok ? floorResult.data : null;
+  const range = parseDateRange({ ...sp, floor });
+
   const result = await tryDb(() =>
-    withClient((client) => getAnalyticsDashboard(client, LOCAL_SEED_USER_ID, range, { muscleGroup: muscle })),
+    withClient((client) => getAnalyticsDashboard(client, userId, range, { muscleGroup: muscle })),
   );
 
   const rangeLabel =
@@ -46,11 +51,19 @@ export default async function AnalyticsPage({
           </Link>
         </p>
         <p className="page-lede text-sm lg:text-base">
-          Strength and volume over time. Defaults to 2025 onward — switch to All history if you want older imports.
+          {floor
+            ? "Strength and volume over time. Defaults to 2025 onward. Switch to All history if you want older imports."
+            : "Strength and volume over time."}
         </p>
       </div>
 
-      <RangeFilter from={range.from} to={range.to} preset={range.preset} muscle={muscle ?? "all"} />
+      <RangeFilter
+        from={range.from}
+        to={range.to}
+        preset={range.preset}
+        muscle={muscle ?? "all"}
+        usesFloor={floor != null}
+      />
 
       {!result.ok ? (
         <p className="text-sm text-[var(--ink-muted)]">{result.error}</p>

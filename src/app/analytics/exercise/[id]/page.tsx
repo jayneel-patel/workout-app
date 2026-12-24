@@ -1,10 +1,11 @@
+import { requirePageUserId } from "@/lib/auth/session";
 import Link from "next/link";
 import { notFound, redirect } from "next/navigation";
+import { analyticsFloorForUser } from "@/lib/analytics/floor";
 import { getExerciseAnalytics } from "@/lib/analytics/queries";
 import { parseDateRange } from "@/lib/analytics/range";
 import { withClient } from "@/lib/db/client";
 import { resolveExerciseId, tryDb } from "@/lib/db/queries";
-import { LOCAL_SEED_USER_ID } from "@/lib/db/seed";
 import { analyticsExercisePath, exerciseSlug } from "@/lib/exercises/slugs";
 import { todayIso, workoutPath } from "@/lib/workouts/paths";
 import { DateJump } from "../../../workouts/DateJump";
@@ -34,14 +35,18 @@ export default async function ExerciseAnalyticsPage({
     grip?: string;
   }>;
 }) {
+  const userId = await requirePageUserId();
   const { id: raw } = await params;
   const sp = await searchParams;
   const variantId = sp.variant ?? null;
   const allVariants = sp.allVariants === "1" || sp.allVariants === "true";
+  const floorResult = await tryDb(() => withClient((client) => analyticsFloorForUser(client, userId)));
+  const floor = floorResult.ok ? floorResult.data : null;
   const range = parseDateRange({
     from: sp.from,
     to: sp.to ?? sp.asOf,
     range: sp.range,
+    floor,
   });
   const asOf = range.to || todayIso();
   const muscle = sp.muscle && sp.muscle !== "all" ? sp.muscle : undefined;
@@ -50,7 +55,7 @@ export default async function ExerciseAnalyticsPage({
   const attachment = sp.attachment && sp.attachment !== "all" ? sp.attachment : undefined;
   const grip = sp.grip && sp.grip !== "all" ? sp.grip : undefined;
 
-  const resolved = await tryDb(() => resolveExerciseId(LOCAL_SEED_USER_ID, raw));
+  const resolved = await tryDb(() => resolveExerciseId(userId, raw));
   if (!resolved.ok) {
     return <p className="text-sm text-[var(--ink-muted)]">{resolved.error}</p>;
   }
@@ -65,7 +70,7 @@ export default async function ExerciseAnalyticsPage({
 
   const result = await tryDb(() =>
     withClient((client) =>
-      getExerciseAnalytics(client, LOCAL_SEED_USER_ID, id, allVariants ? null : variantId, {
+      getExerciseAnalytics(client, userId, id, allVariants ? null : variantId, {
         range,
         allVariants,
         muscleGroup: muscle,
@@ -135,6 +140,7 @@ export default async function ExerciseAnalyticsPage({
         preset={range.preset}
         basePath={basePath}
         muscle={muscle ?? "all"}
+        usesFloor={floor != null}
       />
 
       {result.ok ? (

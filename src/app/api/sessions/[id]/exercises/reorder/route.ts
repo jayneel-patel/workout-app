@@ -1,11 +1,14 @@
+import { requireApiUser } from "@/lib/auth/session";
 import { NextResponse } from "next/server";
 import { withTransaction } from "@/lib/db/client";
-import { LOCAL_SEED_USER_ID } from "@/lib/db/seed";
 import { reorderWorkoutExercises } from "@/lib/sessions/sessionExercises";
 
 export const dynamic = "force-dynamic";
 
 export async function PATCH(req: Request, ctx: { params: Promise<{ id: string }> }) {
+  const auth = await requireApiUser();
+  if (!auth.ok) return auth.response;
+  const userId = auth.userId;
   const { id: workoutId } = await ctx.params;
   let body: { orderedIds?: unknown };
   try {
@@ -19,7 +22,7 @@ export async function PATCH(req: Request, ctx: { params: Promise<{ id: string }>
   }
 
   const result = await withTransaction((client) =>
-    reorderWorkoutExercises(client, LOCAL_SEED_USER_ID, workoutId, body.orderedIds as string[]),
+    reorderWorkoutExercises(client, userId, workoutId, body.orderedIds as string[]),
   );
   if (!result.ok) return NextResponse.json({ error: result.error }, { status: 400 });
   return NextResponse.json(result);

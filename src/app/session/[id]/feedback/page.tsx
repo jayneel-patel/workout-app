@@ -1,7 +1,7 @@
+import { requirePageUserId } from "@/lib/auth/session";
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import { withClient } from "@/lib/db/client";
-import { LOCAL_SEED_USER_ID } from "@/lib/db/seed";
 import { tryDb } from "@/lib/db/queries";
 import { loadWorkoutFeedback } from "@/lib/feedback/feedback";
 import { formatDay } from "@/lib/format/date";
@@ -10,8 +10,9 @@ import { FeedbackForm } from "./FeedbackForm";
 export const dynamic = "force-dynamic";
 
 export default async function SessionFeedbackPage({ params }: { params: Promise<{ id: string }> }) {
+  const userId = await requirePageUserId();
   const { id } = await params;
-  const result = await tryDb(() => withClient((client) => loadWorkoutFeedback(client, LOCAL_SEED_USER_ID, id)));
+  const result = await tryDb(() => withClient((client) => loadWorkoutFeedback(client, userId, id)));
 
   if (!result.ok) {
     return <p className="text-sm text-[var(--ink-muted)]">{result.error}</p>;

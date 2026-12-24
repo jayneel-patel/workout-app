@@ -11,12 +11,14 @@ export function RangeFilter({
   preset,
   basePath = "/analytics",
   muscle,
+  usesFloor = true,
 }: {
   from: string;
   to: string;
   preset: string;
   basePath?: string;
   muscle?: string;
+  usesFloor?: boolean;
 }) {
   const router = useRouter();
   const [customFrom, setCustomFrom] = useState(from);
@@ -43,7 +45,7 @@ export function RangeFilter({
   }
 
   const pills: { id: string; label: string }[] = [
-    { id: "since_2025", label: "Since 2025" },
+    ...(usesFloor ? [{ id: "since_2025", label: "Since 2025" }] : []),
     { id: "all", label: "All history" },
     { id: "90d", label: "90 days" },
     { id: "180d", label: "6 months" },
@@ -125,7 +127,8 @@ export function RangeFilter({
       >
         <label className="space-y-1 text-sm">
           <span className="text-[var(--ink-muted)]">
-            From <span className="opacity-70">(default floor {ANALYTICS_FLOOR_DATE})</span>
+            From
+            {usesFloor ? <span className="opacity-70"> (default floor {ANALYTICS_FLOOR_DATE})</span> : null}
           </span>
           <input
             type="date"

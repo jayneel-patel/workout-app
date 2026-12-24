@@ -1,14 +1,15 @@
+import { requirePageUserId } from "@/lib/auth/session";
 import { listPickerExercises } from "@/lib/catalog/pickerCatalog";
 import { withClient } from "@/lib/db/client";
-import { LOCAL_SEED_USER_ID } from "@/lib/db/seed";
 import { tryDb } from "@/lib/db/queries";
 import { NewTemplateForm } from "./NewTemplateForm";
 
 export const dynamic = "force-dynamic";
 
 export default async function NewTemplatePage() {
+  const userId = await requirePageUserId();
   const result = await tryDb(() =>
-    withClient((client) => listPickerExercises(client, LOCAL_SEED_USER_ID)),
+    withClient((client) => listPickerExercises(client, userId)),
   );
 
   return (

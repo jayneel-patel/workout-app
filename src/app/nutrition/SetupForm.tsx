@@ -93,6 +93,7 @@ export function SetupForm({ profile }: { profile: NutritionProfile | null }) {
             <option value="">Choose</option>
             <option value="male">Male</option>
             <option value="female">Female</option>
+            <option value="unspecified">Prefer not to say</option>
           </select>
         </label>
         <label className="space-y-1.5 text-sm">

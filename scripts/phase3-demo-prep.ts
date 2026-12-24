@@ -26,7 +26,9 @@ const answers: OnboardingAnswers = {
   heightCm: 178,
   ageYears: 24,
   equipment: ["barbell", "dumbbell", "cable", "machines", "smith"],
-  goal: "hypertrophy",
+  goal: "muscle",
+  intensity: "steady",
+  bulkWeight: 185,
   daysPerWeek: 5,
   sessionTitleStyle: "muscle_list",
 };

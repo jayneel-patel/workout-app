@@ -1,6 +1,6 @@
+import { requirePageUserId } from "@/lib/auth/session";
 import { withClient } from "@/lib/db/client";
 import { listWorkoutsInRange, tryDb } from "@/lib/db/queries";
-import { LOCAL_SEED_USER_ID } from "@/lib/db/seed";
 import { formatDay } from "@/lib/format/date";
 import { foodByDayFromMetrics, macroLine, monthEndIso } from "@/lib/nutrition/calendarFood";
 import { getDailyMetric, listDailyMetrics } from "@/lib/nutrition/metrics";
@@ -27,6 +27,7 @@ export default async function NutritionPage({
 }: {
   searchParams: Promise<{ date?: string; month?: string }>;
 }) {
+  const userId = await requirePageUserId();
   const sp = await searchParams;
   const today = todayIso();
   const date = sp.date && isIsoDate(sp.date) ? sp.date : today;
@@ -35,22 +36,22 @@ export default async function NutritionPage({
   const result = await tryDb(() =>
     withClient(async (client) => {
       const workouts = await listWorkoutsInRange(
-        LOCAL_SEED_USER_ID,
+        userId,
         monthStartIso(yearMonth),
         nextMonthStartIso(yearMonth),
         client,
       );
-      const templates = await listTemplates(client, LOCAL_SEED_USER_ID);
+      const templates = await listTemplates(client, userId);
       const metrics = await listDailyMetrics(
         client,
-        LOCAL_SEED_USER_ID,
+        userId,
         monthStartIso(yearMonth),
         monthEndIso(yearMonth),
       );
       return {
-        day: await getDailyMetric(client, LOCAL_SEED_USER_ID, date),
-        meals: await listMeals(client, LOCAL_SEED_USER_ID, date),
-        estimate: await nutritionEstimate(client, LOCAL_SEED_USER_ID, date),
+        day: await getDailyMetric(client, userId, date),
+        meals: await listMeals(client, userId, date),
+        estimate: await nutritionEstimate(client, userId, date),
         workouts,
         templates: templates.map((template) => ({
           id: template.id,
@@ -67,7 +68,7 @@ export default async function NutritionPage({
       <div className="space-y-2">
         <h1 className="page-title text-3xl lg:text-4xl">Food</h1>
         <p className="page-lede text-sm lg:text-base">
-          Set the plan once. After that, log calories, and macros or weight when you have them. The target and goal date update from those days.
+          Your onboarding answers set the food plan. After that, log calories, and macros or weight when you have them. The target updates as weight and training change.
         </p>
       </div>
 
@@ -115,6 +116,9 @@ function FoodDay({
     return (
       <section className="surface space-y-3 p-4">
         <h2 className="font-[family-name:var(--font-sora)] text-lg font-semibold text-[var(--ink)]">Food setup</h2>
+        <p className="text-sm text-[var(--ink-muted)]">
+          Finish quick setup first and this plan fills in from those answers. You can also enter the same details here.
+        </p>
         <SetupForm profile={null} />
       </section>
     );
@@ -179,6 +183,13 @@ function FoodDay({
               ? `On this pace, the current phase target lands around ${formatDay(estimate.prediction.date)}.`
               : estimate.prediction.note}
             {estimate.prediction.date && estimate.prediction.weeks ? ` ${estimate.prediction.note}` : ""}
+          </p>
+        ) : null}
+        {estimate.outlook ? (
+          <p className="text-sm text-[var(--ink-muted)]">
+            If this plan stays in place for {estimate.outlook.horizonDays} days, weight moves to about{" "}
+            {estimate.outlook.futureWeight} {estimate.weightUnit}. Daily use then becomes about {estimate.outlook.futureTdee},
+            and the target updates to about {estimate.outlook.futureCalorieTarget}.
           </p>
         ) : null}
       </section>

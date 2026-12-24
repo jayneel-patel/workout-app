@@ -12,7 +12,7 @@ const base: OnboardingAnswers = {
   bodyWeight: 180,
   bodyWeightUnit: "lb",
   equipment: ["barbell", "dumbbell", "cable", "machines"],
-  goal: "hypertrophy",
+  goal: "muscle",
   daysPerWeek: 4,
   sessionTitleStyle: "ppl",
 };
@@ -34,6 +34,19 @@ describe("onboarding starting loads", () => {
     });
     expect(home.some((l) => l.family === "curl")).toBe(true);
     expect(home.some((l) => l.family === "squat")).toBe(false);
+
+    const machines = estimateStartingLoads({
+      ...base,
+      equipment: ["plate_loaded", "leg_press"],
+    });
+    expect(machines.some((l) => l.family === "squat")).toBe(true);
+    expect(machines.some((l) => l.family === "curl")).toBe(false);
+
+    const cardio = estimateStartingLoads({
+      ...base,
+      equipment: ["treadmill", "bike"],
+    });
+    expect(cardio).toHaveLength(0);
   });
 
   it("maps exercise names to families for suggestions", () => {

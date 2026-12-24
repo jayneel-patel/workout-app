@@ -1,17 +1,23 @@
+import { requireApiUser } from "@/lib/auth/session";
 import { NextResponse } from "next/server";
-import { withClient } from "@/lib/db/client";
-import { LOCAL_SEED_USER_ID } from "@/lib/db/seed";
+import { withClient, withTransaction } from "@/lib/db/client";
 import { getOnboardingState, saveOnboarding, validateOnboardingAnswers } from "@/lib/onboarding/save";
 import { estimateStartingLoads } from "@/lib/onboarding/estimateStarts";
 
 export const dynamic = "force-dynamic";
 
 export async function GET() {
-  const state = await withClient((client) => getOnboardingState(client, LOCAL_SEED_USER_ID));
+  const auth = await requireApiUser();
+  if (!auth.ok) return auth.response;
+  const userId = auth.userId;
+  const state = await withClient((client) => getOnboardingState(client, userId));
   return NextResponse.json(state);
 }
 
 export async function POST(req: Request) {
+  const auth = await requireApiUser();
+  if (!auth.ok) return auth.response;
+  const userId = auth.userId;
   let body: unknown;
   try {
     body = await req.json();
@@ -25,7 +31,7 @@ export async function POST(req: Request) {
     if ((body as { preview?: boolean }).preview) {
       return NextResponse.json({ answers, startingLoads: estimateStartingLoads(answers) });
     }
-    const profile = await withClient((client) => saveOnboarding(client, LOCAL_SEED_USER_ID, answers));
+    const profile = await withTransaction((client) => saveOnboarding(client, userId, answers));
     return NextResponse.json(profile, { status: 201 });
   } catch (err) {
     const message = err instanceof Error ? err.message : "Onboarding failed";

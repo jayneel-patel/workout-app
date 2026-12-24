@@ -1,10 +1,13 @@
+import { requireApiUser } from "@/lib/auth/session";
 import { NextResponse } from "next/server";
 import { withTransaction } from "@/lib/db/client";
-import { LOCAL_SEED_USER_ID } from "@/lib/db/seed";
 
 export const dynamic = "force-dynamic";
 
 export async function PATCH(req: Request, ctx: { params: Promise<{ id: string }> }) {
+  const auth = await requireApiUser();
+  if (!auth.ok) return auth.response;
+  const userId = auth.userId;
   const { id } = await ctx.params;
   let body: { defaultIncrement?: number | null };
   try {
@@ -26,7 +29,7 @@ export async function PATCH(req: Request, ctx: { params: Promise<{ id: string }>
       `UPDATE exercises
        SET default_increment = $3, updated_at = now()
        WHERE id = $1::uuid AND user_id = $2::uuid AND archived_at IS NULL`,
-      [id, LOCAL_SEED_USER_ID, increment],
+      [id, userId, increment],
     );
     return (rowCount ?? 0) > 0;
   });

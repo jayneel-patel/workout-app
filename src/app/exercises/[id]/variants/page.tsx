@@ -1,8 +1,8 @@
+import { requirePageUserId } from "@/lib/auth/session";
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import { withClient } from "@/lib/db/client";
 import { resolveExerciseId, tryDb } from "@/lib/db/queries";
-import { LOCAL_SEED_USER_ID } from "@/lib/db/seed";
 import { listVariantsForExercise } from "@/lib/catalog/ensureExercise";
 import { analyticsExercisePath } from "@/lib/exercises/slugs";
 import { AddAttachmentForm } from "./AddAttachmentForm";
@@ -12,8 +12,9 @@ import { VariantEditor } from "./VariantEditor";
 export const dynamic = "force-dynamic";
 
 export default async function ExerciseVariantsPage({ params }: { params: Promise<{ id: string }> }) {
+  const userId = await requirePageUserId();
   const { id: raw } = await params;
-  const resolved = await tryDb(() => resolveExerciseId(LOCAL_SEED_USER_ID, raw));
+  const resolved = await tryDb(() => resolveExerciseId(userId, raw));
   if (!resolved.ok) return <p className="text-sm text-[var(--ink-muted)]">{resolved.error}</p>;
   if (!resolved.data) notFound();
 
@@ -21,10 +22,10 @@ export default async function ExerciseVariantsPage({ params }: { params: Promise
 
   const variants = await tryDb(() =>
     withClient(async (client) => {
-      const list = await listVariantsForExercise(client, LOCAL_SEED_USER_ID, id);
+      const list = await listVariantsForExercise(client, userId, id);
       const { rows } = await client.query<{ default_increment: string | null }>(
         `SELECT default_increment::text FROM exercises WHERE id = $1::uuid AND user_id = $2::uuid`,
-        [id, LOCAL_SEED_USER_ID],
+        [id, userId],
       );
       return {
         list,

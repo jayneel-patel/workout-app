@@ -11,11 +11,17 @@ import {
   weightKg,
   type GoalPhase,
 } from "./plan";
-import { readNutritionProfile, syncNutritionPhase, type NutritionProfile } from "./setup";
+import { projectGoalOutlook, type GoalOutlook } from "./outlook";
+import {
+  ensureNutritionFromOnboarding,
+  readNutritionProfile,
+  syncNutritionPhase,
+  type NutritionProfile,
+} from "./setup";
 import {
   activityFromWeeklyDays,
   estimateBmr,
-  estimateTdee,
+  estimateTdeeFromWeeklyDays,
   estimateTdeeFromLog,
   type ActivityLevel,
 } from "./tdee";
@@ -48,6 +54,7 @@ export interface NutritionEstimate {
   activityUsed: ActivityLevel | null;
   pairedDays: number;
   missing: string[];
+  outlook: GoalOutlook | null;
 }
 
 export async function nutritionEstimate(
@@ -62,7 +69,9 @@ export async function nutritionEstimate(
   const user = rows[0];
   if (!user) throw new Error("Profile not found");
 
-  const profile = readNutritionProfile(user.preferences);
+  const profile =
+    readNutritionProfile(user.preferences) ??
+    (await ensureNutritionFromOnboarding(client, userId, user.preferences));
   const empty: NutritionEstimate = {
     ready: false,
     profile,
@@ -89,6 +98,7 @@ export async function nutritionEstimate(
     activityUsed: null,
     pairedDays: 0,
     missing: ["nutrition setup"],
+    outlook: null,
   };
   if (!profile) return empty;
 
@@ -113,7 +123,9 @@ export async function nutritionEstimate(
   const trainingDays = Number(trainingRows[0]?.days ?? 0);
   const trainedToday = Number(trainingRows[0]?.today ?? 0) > 0;
   const weeklyDays = trainingDays / 2;
-  const activityUsed = activityFromWeeklyDays(trainingDays === 0 ? 2 : Math.max(2, weeklyDays));
+  const plannedDays = onboardingDaysPerWeek(user.preferences);
+  const daysForActivity = trainingDays === 0 ? (plannedDays ?? 3) : weeklyDays;
+  const activityUsed = activityFromWeeklyDays(daysForActivity);
 
   const bmr = estimateBmr({
     sex: activeProfile.sex,
@@ -121,7 +133,7 @@ export async function nutritionEstimate(
     heightCm: activeProfile.heightCm,
     weightKg: weightKg(weightUsed, activeProfile.weightUnit),
   });
-  const formulaBase = estimateTdee(bmr, activityUsed);
+  const formulaBase = estimateTdeeFromWeeklyDays(bmr, daysForActivity);
   const stepDays = recent.filter((day) => day.steps != null);
   const avgSteps =
     stepDays.length >= 5
@@ -193,7 +205,29 @@ export async function nutritionEstimate(
     activityUsed,
     pairedDays,
     missing: [],
+    outlook: projectGoalOutlook({
+      sex: activeProfile.sex,
+      ageYears: activeProfile.ageYears,
+      heightCm: activeProfile.heightCm,
+      weight: weightUsed,
+      weightUnit: activeProfile.weightUnit,
+      goal: activeProfile.goal,
+      intensity: activeProfile.intensity,
+      daysPerWeek: daysForActivity,
+      cutWeight: activeProfile.cutWeight,
+      bulkWeight: activeProfile.bulkWeight,
+      learnedTdee,
+    }),
   };
+}
+
+function onboardingDaysPerWeek(preferences: unknown): number | null {
+  const root = preferences && typeof preferences === "object" ? (preferences as Record<string, unknown>) : {};
+  const onboarding = root.onboarding && typeof root.onboarding === "object"
+    ? (root.onboarding as Record<string, unknown>)
+    : null;
+  const days = Number(onboarding?.daysPerWeek);
+  return days >= 1 && days <= 7 ? days : null;
 }
 
 function blendTdee(formula: number | null, observed: number | null, pairedDays: number): number | null {

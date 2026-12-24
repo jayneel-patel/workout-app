@@ -44,6 +44,10 @@ describe("parseDateRange", () => {
     const early = parseDateRange({ from: "2022-01-01", to: "2026-12-07" });
     expect(early.from).toBe("2022-01-01");
     expect(early.preset).toBe("custom");
+
+    const fresh = parseDateRange({ to: "2026-12-07", floor: null });
+    expect(fresh.from).toBe("2000-01-01");
+    expect(fresh.preset).toBe("all");
   });
 });
 

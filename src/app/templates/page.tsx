@@ -1,6 +1,6 @@
+import { requirePageUserId } from "@/lib/auth/session";
 import Link from "next/link";
 import { withClient } from "@/lib/db/client";
-import { LOCAL_SEED_USER_ID } from "@/lib/db/seed";
 import { tryDb } from "@/lib/db/queries";
 import { listTemplates } from "@/lib/templates/templates";
 import { SeedTemplatesButton } from "./SeedTemplatesButton";
@@ -13,9 +13,10 @@ export default async function TemplatesPage({
 }: {
   searchParams: Promise<{ seeded?: string }>;
 }) {
+  const userId = await requirePageUserId();
   const sp = await searchParams;
   const result = await tryDb(() =>
-    withClient((client) => listTemplates(client, LOCAL_SEED_USER_ID)),
+    withClient((client) => listTemplates(client, userId)),
   );
 
   return (

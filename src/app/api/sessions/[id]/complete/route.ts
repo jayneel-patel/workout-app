@@ -1,12 +1,15 @@
+import { requireApiUser } from "@/lib/auth/session";
 import { NextResponse } from "next/server";
 import { withTransaction } from "@/lib/db/client";
-import { LOCAL_SEED_USER_ID } from "@/lib/db/seed";
 import { advanceRotationAfterPublish } from "@/lib/rotations/rotations";
 import { completeSession } from "@/lib/sessions/startSession";
 
 export const dynamic = "force-dynamic";
 
 export async function POST(req: Request, ctx: { params: Promise<{ id: string }> }) {
+  const auth = await requireApiUser();
+  if (!auth.ok) return auth.response;
+  const userId = auth.userId;
   const { id } = await ctx.params;
   let status: "completed_as_prescribed" | "modified" | undefined;
   try {
@@ -24,12 +27,12 @@ export async function POST(req: Request, ctx: { params: Promise<{ id: string }> 
         `SELECT editing_from_status::text
          FROM workouts
          WHERE id = $1::uuid AND user_id = $2::uuid`,
-        [id, LOCAL_SEED_USER_ID],
+        [id, userId],
       );
       const editing = Boolean(rows[0]?.editing_from_status);
-      const published = await completeSession(client, LOCAL_SEED_USER_ID, id, status);
+      const published = await completeSession(client, userId, id, status);
       if (published && !editing) {
-        await advanceRotationAfterPublish(client, LOCAL_SEED_USER_ID, id, published);
+        await advanceRotationAfterPublish(client, userId, id, published);
       }
       return { published, editing };
     });

@@ -16,12 +16,14 @@ const MORE = [
   { href: "/goals", label: "Goals" },
   { href: "/rotation", label: "Split" },
   { href: "/workouts/new", label: "Log workout" },
+  { href: "/account", label: "Account" },
 ];
 
 export function AppNav() {
   const pathname = usePathname();
   const [moreOpen, setMoreOpen] = useState(false);
   const moreRef = useRef<HTMLDivElement>(null);
+  const hideNav = pathname === "/login" || pathname === "/signup" || pathname === "/recover";
 
   function active(href: string) {
     if (href === "/") return pathname === "/";
@@ -47,6 +49,8 @@ export function AppNav() {
       document.removeEventListener("keydown", onKey);
     };
   }, [moreOpen]);
+
+  if (hideNav) return null;
 
   return (
     <>

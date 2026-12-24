@@ -28,9 +28,13 @@ export function parseDateRange(input: {
   from?: string;
   to?: string;
   range?: string;
+  /** Owner history floor. Pass null for accounts that should see their own full history. */
+  floor?: string | null;
 }): DateRange {
   const to = normalizeTo(input.to);
-  const rawPreset = !input.range || input.range === "since_2025" ? "since_2025" : input.range;
+  const floor = input.floor === undefined ? ANALYTICS_FLOOR_DATE : input.floor;
+  const defaultPreset = floor ? "since_2025" : "all";
+  const rawPreset = !input.range || input.range === "since_2025" ? defaultPreset : input.range;
 
   if (input.from && ISO.test(input.from)) {
     return {
@@ -40,13 +44,16 @@ export function parseDateRange(input: {
     };
   }
 
-  if (rawPreset === "all") {
+  if (rawPreset === "all" || !floor) {
+    if (rawPreset === "90d") return { from: addDays(to, -90), to, preset: "90d" };
+    if (rawPreset === "180d") return { from: addDays(to, -180), to, preset: "180d" };
+    if (rawPreset === "365d") return { from: addDays(to, -365), to, preset: "365d" };
     return { from: ANALYTICS_HISTORY_OPEN, to, preset: "all" };
   }
   if (rawPreset === "90d") return { from: addDays(to, -90), to, preset: "90d" };
   if (rawPreset === "180d") return { from: addDays(to, -180), to, preset: "180d" };
   if (rawPreset === "365d") return { from: addDays(to, -365), to, preset: "365d" };
-  return { from: ANALYTICS_FLOOR_DATE, to, preset: "since_2025" };
+  return { from: floor, to, preset: "since_2025" };
 }
 
 export function rangeQuery(range: DateRange): string {

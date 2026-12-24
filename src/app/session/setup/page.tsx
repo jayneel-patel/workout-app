@@ -1,8 +1,8 @@
+import { requirePageUserId } from "@/lib/auth/session";
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import { listPickerExercises } from "@/lib/catalog/pickerCatalog";
 import { withClient } from "@/lib/db/client";
-import { LOCAL_SEED_USER_ID } from "@/lib/db/seed";
 import { tryDb } from "@/lib/db/queries";
 import { listVariantsForExercise } from "@/lib/catalog/ensureExercise";
 import { suggestRotationVariety } from "@/lib/rotations/variety";
@@ -24,6 +24,7 @@ export default async function SessionSetupPage({
     variety?: string;
   }>;
 }) {
+  const userId = await requirePageUserId();
   const sp = await searchParams;
   const templateId = sp.templateId;
   if (!templateId) notFound();
@@ -37,7 +38,7 @@ export default async function SessionSetupPage({
 
   const result = await tryDb(() =>
     withClient(async (client) => {
-      const template = await getTemplate(client, LOCAL_SEED_USER_ID, templateId);
+      const template = await getTemplate(client, userId, templateId);
       if (!template) return null;
       const variants: Record<
         string,
@@ -45,16 +46,16 @@ export default async function SessionSetupPage({
       > = {};
       for (const ex of template.exercises) {
         if (variants[ex.exerciseId]) continue;
-        variants[ex.exerciseId] = await listVariantsForExercise(client, LOCAL_SEED_USER_ID, ex.exerciseId);
+        variants[ex.exerciseId] = await listVariantsForExercise(client, userId, ex.exerciseId);
       }
       const variety = useVariety
-        ? await suggestRotationVariety(client, LOCAL_SEED_USER_ID, template.id, template.name)
+        ? await suggestRotationVariety(client, userId, template.id, template.name)
         : [];
       return {
         template,
         variants,
         variety,
-        catalog: await listPickerExercises(client, LOCAL_SEED_USER_ID),
+        catalog: await listPickerExercises(client, userId),
       };
     }),
   );

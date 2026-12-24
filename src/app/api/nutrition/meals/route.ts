@@ -1,11 +1,14 @@
+import { requireApiUser } from "@/lib/auth/session";
 import { NextResponse } from "next/server";
 import { withTransaction } from "@/lib/db/client";
-import { LOCAL_SEED_USER_ID } from "@/lib/db/seed";
 import { createMeal, type MealItemInput } from "@/lib/nutrition/meals";
 
 export const dynamic = "force-dynamic";
 
 export async function POST(req: Request) {
+  const auth = await requireApiUser();
+  if (!auth.ok) return auth.response;
+  const userId = auth.userId;
   let body: {
     mealDate?: string;
     mealName?: string | null;
@@ -22,7 +25,7 @@ export async function POST(req: Request) {
   }
   try {
     const meal = await withTransaction((client) =>
-      createMeal(client, LOCAL_SEED_USER_ID, {
+      createMeal(client, userId, {
         mealDate: body.mealDate ?? "",
         mealName: body.mealName,
         calories: body.calories ?? null,
