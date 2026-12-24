@@ -1,5 +1,5 @@
 import type pg from "pg";
-import { addDaysIso, workoutPath } from "../workouts/paths";
+import { addDaysIso } from "../workouts/paths";
 import { invalidateUserHistoryCache } from "./historyCache";
 import { addWorkoutExercise, skipWorkoutExercise } from "./sessionExercises";
 
@@ -203,55 +203,4 @@ export async function discardEmptyPlannedWorkout(
     [workoutId, userId],
   );
   invalidateUserHistoryCache(userId);
-}
-
-/** Move a whole workout to the next day when that day is still free. */
-export async function moveWorkoutToNextDay(
-  client: pg.PoolClient,
-  userId: string,
-  workoutId: string,
-): Promise<{ ok: true; nextDate: string; path: string } | { ok: false; error: string }> {
-  const { rows } = await client.query<{
-    performed_on: string;
-    status: string;
-    session_ordinal: number;
-  }>(
-    `SELECT performed_on::text, status::text, session_ordinal
-     FROM workouts
-     WHERE id = $1::uuid AND user_id = $2::uuid
-       AND status <> 'skipped'`,
-    [workoutId, userId],
-  );
-  const row = rows[0];
-  if (!row) return { ok: false, error: "Workout not found" };
-
-  const nextDate = addDaysIso(row.performed_on, 1);
-  const { rows: taken } = await client.query<{ id: string }>(
-    `SELECT id::text FROM workouts
-     WHERE user_id = $1::uuid
-       AND performed_on = $2::date
-       AND status <> 'skipped'
-     LIMIT 1`,
-    [userId, nextDate],
-  );
-  if (taken[0]) {
-    return { ok: false, error: "The next day already has a workout or a plan. Open that day if you want to change it." };
-  }
-
-  const { rows: ordinalRows } = await client.query<{ next: string }>(
-    `SELECT coalesce(max(session_ordinal), 0) + 1 AS next
-     FROM workouts WHERE user_id = $1::uuid AND performed_on = $2::date`,
-    [userId, nextDate],
-  );
-  await client.query(
-    `UPDATE workouts
-     SET performed_on = $2::date,
-         session_ordinal = $3,
-         original_date_text = $2,
-         updated_at = now()
-     WHERE id = $1::uuid`,
-    [workoutId, nextDate, Number(ordinalRows[0]!.next)],
-  );
-  invalidateUserHistoryCache(userId);
-  return { ok: true, nextDate, path: workoutPath(nextDate, Number(ordinalRows[0]!.next)) };
 }

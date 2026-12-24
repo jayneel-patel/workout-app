@@ -13,6 +13,7 @@ import {
   scaleRepsForWeightChange,
   weightStepFor,
 } from "@/lib/sessions/weightScaling";
+import { DeleteWorkoutButton } from "@/app/workouts/[id]/DeleteWorkoutButton";
 import { MovementPicker } from "@/components/MovementPicker";
 import { SearchSelect } from "@/components/SearchSelect";
 import { formatDay } from "@/lib/format/date";
@@ -1817,6 +1818,7 @@ export function SessionRunner({
           >
             {editingPublished ? "Cancel edit" : "Discard draft"}
           </button>
+          <DeleteWorkoutButton workoutId={workoutId} afterHref="/session" />
         </div>
       ) : (
         <p className="text-sm text-[var(--ink-muted)]">This workout is published.</p>

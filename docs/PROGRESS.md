@@ -12,7 +12,7 @@
 
 ## Next (priority order)
 
-1. Deploy and migrate so Progress charts pick up sessions after the original import sign-off
+1. Deploy the combined calendar, optional daily macros, removal of whole-workout move, and workout delete. Charts still need `017` migrated on production.
 2. Accounts, profiles, and login so other people can keep their own data
 
 ---
@@ -21,7 +21,7 @@
 
 `/rotation` builds a weekly split from history and plans. Train shows the week and suggests today’s split day. Pulling a plan can rotate setups that were not used last time.
 
-During a workout draft, a movement with no sets yet can move to the next day’s draft. Plan setup stays unchanged.
+During a workout draft, a movement with no sets yet can move to the next day’s draft. Plan setup stays unchanged. A workout can be deleted from its history page or from Train.
 
 ---
 

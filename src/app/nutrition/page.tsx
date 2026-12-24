@@ -1,11 +1,15 @@
 import { withClient } from "@/lib/db/client";
+import { listWorkoutsInRange, tryDb } from "@/lib/db/queries";
 import { LOCAL_SEED_USER_ID } from "@/lib/db/seed";
-import { tryDb } from "@/lib/db/queries";
 import { formatDay } from "@/lib/format/date";
+import { foodByDayFromMetrics, macroLine, monthEndIso } from "@/lib/nutrition/calendarFood";
 import { getDailyMetric, listDailyMetrics } from "@/lib/nutrition/metrics";
 import { listMeals, mealDayTotals } from "@/lib/nutrition/meals";
 import { nutritionEstimate } from "@/lib/nutrition/profile";
-import { addDaysIso, isIsoDate, todayIso } from "@/lib/workouts/paths";
+import { listTemplates } from "@/lib/templates/templates";
+import { monthStartIso, nextMonthStartIso, parseYearMonth } from "@/lib/workouts/calendar";
+import { isIsoDate, todayIso } from "@/lib/workouts/paths";
+import { HistoryCalendar } from "../workouts/HistoryCalendar";
 import { DayLogForm, ImportForms, MealForm, MealList } from "./NutritionForms";
 import { FOOD_GOALS } from "@/lib/nutrition/plan";
 import { AdjustPlanForm, SetupForm } from "./SetupForm";
@@ -21,18 +25,41 @@ const PHASE_LABEL = {
 export default async function NutritionPage({
   searchParams,
 }: {
-  searchParams: Promise<{ date?: string }>;
+  searchParams: Promise<{ date?: string; month?: string }>;
 }) {
   const sp = await searchParams;
-  const date = sp.date && isIsoDate(sp.date) ? sp.date : todayIso();
+  const today = todayIso();
+  const date = sp.date && isIsoDate(sp.date) ? sp.date : today;
+  const yearMonth = parseYearMonth(sp.month, date);
 
   const result = await tryDb(() =>
-    withClient(async (client) => ({
-      day: await getDailyMetric(client, LOCAL_SEED_USER_ID, date),
-      meals: await listMeals(client, LOCAL_SEED_USER_ID, date),
-      week: await listDailyMetrics(client, LOCAL_SEED_USER_ID, addDaysIso(date, -6), date),
-      estimate: await nutritionEstimate(client, LOCAL_SEED_USER_ID, date),
-    })),
+    withClient(async (client) => {
+      const workouts = await listWorkoutsInRange(
+        LOCAL_SEED_USER_ID,
+        monthStartIso(yearMonth),
+        nextMonthStartIso(yearMonth),
+        client,
+      );
+      const templates = await listTemplates(client, LOCAL_SEED_USER_ID);
+      const metrics = await listDailyMetrics(
+        client,
+        LOCAL_SEED_USER_ID,
+        monthStartIso(yearMonth),
+        monthEndIso(yearMonth),
+      );
+      return {
+        day: await getDailyMetric(client, LOCAL_SEED_USER_ID, date),
+        meals: await listMeals(client, LOCAL_SEED_USER_ID, date),
+        estimate: await nutritionEstimate(client, LOCAL_SEED_USER_ID, date),
+        workouts,
+        templates: templates.map((template) => ({
+          id: template.id,
+          name: template.name,
+          exerciseCount: template.exerciseCount,
+        })),
+        metrics,
+      };
+    }),
   );
 
   return (
@@ -40,29 +67,28 @@ export default async function NutritionPage({
       <div className="space-y-2">
         <h1 className="page-title text-3xl lg:text-4xl">Food</h1>
         <p className="page-lede text-sm lg:text-base">
-          Set the plan once. After that, log calories, and weight when you have it. The target and goal date update from those days.
+          Set the plan once. After that, log calories, and macros or weight when you have them. The target and goal date update from those days.
         </p>
       </div>
-
-      <form className="flex flex-wrap items-end gap-3" action="/nutrition">
-        <label className="space-y-1.5 text-sm">
-          <span className="text-[var(--ink-muted)]">Date</span>
-          <input
-            type="date"
-            name="date"
-            defaultValue={date}
-            className="block min-h-[48px] rounded-[var(--radius)] border border-[var(--line)] bg-[var(--bg-elevated)] px-3 text-[var(--ink)]"
-          />
-        </label>
-        <button type="submit" className="btn-secondary">
-          Open day
-        </button>
-      </form>
 
       {!result.ok ? (
         <p className="text-sm text-[var(--ink-muted)]">{result.error}</p>
       ) : (
-        <FoodDay date={date} data={result.data} />
+        <>
+          <HistoryCalendar
+            key={`${yearMonth}-${date}`}
+            yearMonth={yearMonth}
+            today={today}
+            workouts={result.data.workouts}
+            templates={result.data.templates}
+            monthBasePath="/nutrition"
+            foodByDay={foodByDayFromMetrics(yearMonth, result.data.metrics, result.data.estimate.target)}
+            weightUnit={result.data.estimate.weightUnit}
+            initialDay={date}
+            selectDatePath="/nutrition"
+          />
+          <FoodDay date={date} data={result.data} />
+        </>
       )}
     </div>
   );
@@ -76,7 +102,6 @@ function FoodDay({
   data: {
     day: Awaited<ReturnType<typeof getDailyMetric>>;
     meals: Awaited<ReturnType<typeof listMeals>>;
-    week: Awaited<ReturnType<typeof listDailyMetrics>>;
     estimate: Awaited<ReturnType<typeof nutritionEstimate>>;
   };
 }) {
@@ -112,6 +137,9 @@ function FoodDay({
           <p className="text-sm text-[var(--ink)]">
             Protein {estimate.proteinG} g · fat about {estimate.fatG} g · carbs about {estimate.carbG} g
           </p>
+        ) : null}
+        {data.day && macroLine(data.day) ? (
+          <p className="text-sm text-[var(--ink)]">Logged {macroLine(data.day)}</p>
         ) : null}
         <p className="text-sm text-[var(--ink-muted)]">
           {FOOD_GOALS.find((goal) => goal.id === estimate.profile?.goal)?.label ?? "Plan"}
@@ -155,24 +183,13 @@ function FoodDay({
         ) : null}
       </section>
 
-      <DayLogForm date={date} day={data.day} weightUnit={estimate.weightUnit} lastWeight={estimate.weightUsed} />
-
-      {data.week.length ? (
-        <section className="space-y-2">
-          <h2 className="font-[family-name:var(--font-sora)] text-lg font-semibold text-[var(--ink)]">Last 7 days</h2>
-          <ul className="surface divide-y divide-[var(--line)] overflow-hidden">
-            {data.week.map((day) => (
-              <li key={day.metricDate} className="flex items-center justify-between gap-3 px-4 py-2 text-sm">
-                <span className="text-[var(--ink-muted)]">{formatDay(day.metricDate)}</span>
-                <span className="tabular-nums text-[var(--ink)]">
-                  {day.calories != null ? `${day.calories} kcal` : "No calories logged"}
-                  {day.morningWeight != null ? ` · ${day.morningWeight} ${estimate.weightUnit}` : ""}
-                </span>
-              </li>
-            ))}
-          </ul>
-        </section>
-      ) : null}
+      <DayLogForm
+        key={date}
+        date={date}
+        day={data.day}
+        weightUnit={estimate.weightUnit}
+        lastWeight={estimate.weightUsed}
+      />
 
       <details className="surface p-4">
         <summary className="cursor-pointer text-sm font-medium text-[var(--ink)]">Add foods instead of one total</summary>

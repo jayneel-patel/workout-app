@@ -2,6 +2,9 @@ import Link from "next/link";
 import { withClient } from "@/lib/db/client";
 import { listWorkoutsInRange, tryDb } from "@/lib/db/queries";
 import { LOCAL_SEED_USER_ID } from "@/lib/db/seed";
+import { foodByDayFromMetrics, monthEndIso } from "@/lib/nutrition/calendarFood";
+import { listDailyMetrics } from "@/lib/nutrition/metrics";
+import { nutritionEstimate } from "@/lib/nutrition/profile";
 import { listTemplates } from "@/lib/templates/templates";
 import {
   monthStartIso,
@@ -30,6 +33,13 @@ export default async function WorkoutsPage({
         client,
       );
       const templates = await listTemplates(client, LOCAL_SEED_USER_ID);
+      const metrics = await listDailyMetrics(
+        client,
+        LOCAL_SEED_USER_ID,
+        monthStartIso(yearMonth),
+        monthEndIso(yearMonth),
+      );
+      const estimate = await nutritionEstimate(client, LOCAL_SEED_USER_ID, today);
       return {
         workouts,
         templates: templates.map((t) => ({
@@ -37,6 +47,8 @@ export default async function WorkoutsPage({
           name: t.name,
           exerciseCount: t.exerciseCount,
         })),
+        metrics,
+        estimate,
       };
     }),
   );
@@ -46,7 +58,7 @@ export default async function WorkoutsPage({
       <div className="space-y-3">
         <h1 className="page-title text-3xl lg:text-4xl">History</h1>
         <p className="page-lede text-sm lg:text-base">
-          Tap a day to open a workout, plan one, or log a session for that date.
+          Tap a day to see the workout and food for that date.
         </p>
         <Link
           href="/workouts/new"
@@ -65,6 +77,8 @@ export default async function WorkoutsPage({
           today={today}
           workouts={result.data.workouts}
           templates={result.data.templates}
+          foodByDay={foodByDayFromMetrics(yearMonth, result.data.metrics, result.data.estimate.target)}
+          weightUnit={result.data.estimate.weightUnit}
         />
       )}
     </div>

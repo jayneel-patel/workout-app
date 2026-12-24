@@ -1,9 +1,11 @@
 "use client";
 
 import Link from "next/link";
+import { useRouter } from "next/navigation";
 import { useEffect, useMemo, useRef, useState } from "react";
 import type { WorkoutListItem } from "@/lib/db/queries";
 import { formatDay } from "@/lib/format/date";
+import { macroLine, type DayFood } from "@/lib/nutrition/calendarFood";
 import {
   WEEKDAY_LABELS,
   buildMonthCells,
@@ -15,11 +17,7 @@ import { workoutPath } from "@/lib/workouts/paths";
 
 type PlanOpt = { id: string; name: string; exerciseCount: number };
 
-export type DayFood = {
-  calories: number | null;
-  weight: number | null;
-  target: number | null;
-};
+export type { DayFood };
 
 function isDraft(status?: string) {
   return status === "planned" || status === "in_progress";
@@ -33,6 +31,8 @@ export function HistoryCalendar({
   monthBasePath = "/workouts",
   foodByDay,
   weightUnit = "lb",
+  initialDay,
+  selectDatePath,
 }: {
   yearMonth: string;
   today: string;
@@ -41,7 +41,10 @@ export function HistoryCalendar({
   monthBasePath?: string;
   foodByDay?: Record<string, DayFood>;
   weightUnit?: "lb" | "kg";
+  initialDay?: string;
+  selectDatePath?: string;
 }) {
+  const router = useRouter();
   const byDay = useMemo(() => {
     const map = new Map<string, WorkoutListItem[]>();
     for (const w of workouts) {
@@ -54,11 +57,13 @@ export function HistoryCalendar({
 
   const cells = useMemo(() => buildMonthCells(yearMonth), [yearMonth]);
   const [selected, setSelected] = useState(() =>
-    defaultSelectedDay(
-      yearMonth,
-      today,
-      workouts.map((w) => w.performedOn),
-    ),
+    initialDay && initialDay.startsWith(yearMonth)
+      ? initialDay
+      : defaultSelectedDay(
+          yearMonth,
+          today,
+          workouts.map((w) => w.performedOn),
+        ),
   );
   const [planning, setPlanning] = useState(false);
   const detailsRef = useRef<HTMLElement>(null);
@@ -83,9 +88,8 @@ export function HistoryCalendar({
   const canPlan = !hasPublished && drafts.length === 0;
   const isPast = selected < today;
   const addHref = `/workouts/new?date=${selected}&month=${yearMonth}`;
-  const monthHref = (month: string) =>
-    monthBasePath === "/workouts" ? `/workouts?month=${month}` : `${monthBasePath}?month=${month}`;
-  const thisMonthHref = monthBasePath === "/workouts" ? "/workouts" : monthBasePath;
+  const monthHref = (month: string) => (monthBasePath === "/" ? `/?month=${month}` : `${monthBasePath}?month=${month}`);
+  const thisMonthHref = monthBasePath;
   const selectedFood = foodByDay?.[selected];
 
   function setupHref(templateId: string, status: "planned" | "in_progress") {
@@ -168,6 +172,9 @@ export function HistoryCalendar({
                 onClick={() => {
                   setSelected(cell.iso!);
                   setPlanning(false);
+                  if (selectDatePath) {
+                    router.push(`${selectDatePath}?date=${cell.iso}&month=${yearMonth}`);
+                  }
                 }}
                 aria-pressed={isSelected}
                 aria-label={`${formatDay(cell.iso)}${labelBits.length ? `, ${labelBits.join(", ")}` : ", no workout"}`}
@@ -292,6 +299,7 @@ export function HistoryCalendar({
             </div>
             <p className="text-xs tabular-nums text-[var(--ink-muted)]">
               {selectedFood?.calories != null ? `${selectedFood.calories} kcal logged` : "No calories logged"}
+              {selectedFood && macroLine(selectedFood) ? ` · ${macroLine(selectedFood)}` : ""}
               {selectedFood?.weight != null ? ` · ${selectedFood.weight} ${weightUnit}` : ""}
             </p>
           </Link>

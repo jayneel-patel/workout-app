@@ -5,7 +5,7 @@ import { LOCAL_SEED_USER_ID } from "@/lib/db/seed";
 import { formatDay } from "@/lib/format/date";
 import { parseWorkoutParam, workoutPath } from "@/lib/workouts/paths";
 import { EditableWorkoutTitle } from "@/components/EditableWorkoutTitle";
-import { MoveWorkoutButton } from "./MoveWorkoutButton";
+import { DeleteWorkoutButton } from "./DeleteWorkoutButton";
 import { OpenInTrainButton } from "./OpenInTrainButton";
 
 function displaySetText(raw: string): string {
@@ -117,7 +117,7 @@ export default async function WorkoutDetailPage({ params }: { params: Promise<{ 
         </p>
         <div className="flex flex-wrap gap-2">
           <OpenInTrainButton workoutId={w.id} />
-          <MoveWorkoutButton workoutId={w.id} />
+          <DeleteWorkoutButton workoutId={w.id} />
         </div>
         <Link href={`/session/${w.id}/feedback`} className="inline-block text-sm text-[var(--accent)] hover:underline">
           How it felt

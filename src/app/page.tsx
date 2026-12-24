@@ -4,6 +4,7 @@ import { listWorkoutsInRange, tryDb } from "@/lib/db/queries";
 import { LOCAL_SEED_USER_ID } from "@/lib/db/seed";
 import { formatDay } from "@/lib/format/date";
 import { listGoals } from "@/lib/goals/goals";
+import { foodByDayFromMetrics, monthEndIso } from "@/lib/nutrition/calendarFood";
 import { listDailyMetrics } from "@/lib/nutrition/metrics";
 import { nutritionEstimate } from "@/lib/nutrition/profile";
 import { listTemplates } from "@/lib/templates/templates";
@@ -13,7 +14,7 @@ import {
   parseYearMonth,
 } from "@/lib/workouts/calendar";
 import { todayIso } from "@/lib/workouts/paths";
-import { HistoryCalendar, type DayFood } from "./workouts/HistoryCalendar";
+import { HistoryCalendar } from "./workouts/HistoryCalendar";
 
 export const dynamic = "force-dynamic";
 
@@ -39,7 +40,7 @@ export default async function HomePage({
         client,
         LOCAL_SEED_USER_ID,
         monthStartIso(yearMonth),
-        addDaysBefore(nextMonthStartIso(yearMonth)),
+        monthEndIso(yearMonth),
       );
       const estimate = await nutritionEstimate(client, LOCAL_SEED_USER_ID, today);
       const goals = await listGoals(client, LOCAL_SEED_USER_ID, { today, foodPhase: estimate.phase });
@@ -65,25 +66,9 @@ export default async function HomePage({
     }),
   );
 
-  const foodByDay: Record<string, DayFood> = {};
-  if (result.ok) {
-    for (const day of result.data.metrics) {
-      foodByDay[day.metricDate] = {
-        calories: day.calories,
-        weight: day.morningWeight,
-        target: result.data.estimate.target,
-      };
-    }
-    if (result.data.estimate.target != null) {
-      for (const iso of monthDays(yearMonth)) {
-        foodByDay[iso] ??= {
-          calories: null,
-          weight: null,
-          target: result.data.estimate.target,
-        };
-      }
-    }
-  }
+  const foodByDay = result.ok
+    ? foodByDayFromMetrics(yearMonth, result.data.metrics, result.data.estimate.target)
+    : {};
 
   return (
     <div className="space-y-8">
@@ -201,22 +186,3 @@ function DashStat({ label, value }: { label: string; value: string }) {
   );
 }
 
-function addDaysBefore(iso: string): string {
-  const date = new Date(`${iso}T12:00:00Z`);
-  date.setUTCDate(date.getUTCDate() - 1);
-  return date.toISOString().slice(0, 10);
-}
-
-function monthDays(yearMonth: string): string[] {
-  const start = monthStartIso(yearMonth);
-  const end = addDaysBefore(nextMonthStartIso(yearMonth));
-  const days: string[] = [];
-  let cursor = start;
-  while (cursor <= end) {
-    days.push(cursor);
-    const date = new Date(`${cursor}T12:00:00Z`);
-    date.setUTCDate(date.getUTCDate() + 1);
-    cursor = date.toISOString().slice(0, 10);
-  }
-  return days;
-}

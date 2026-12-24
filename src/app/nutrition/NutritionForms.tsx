@@ -27,13 +27,22 @@ export function DayLogForm({
   const [pending, startTransition] = useTransition();
   const [error, setError] = useState<string | null>(null);
   const [calories, setCalories] = useState(text(day?.calories));
+  const [protein, setProtein] = useState(text(day?.proteinG));
+  const [carbs, setCarbs] = useState(text(day?.carbsG));
+  const [fat, setFat] = useState(text(day?.fatG));
   const [weight, setWeight] = useState(text(day?.morningWeight));
 
   function save() {
     setError(null);
     startTransition(async () => {
-      const body: Record<string, string> = { metricDate: date, calories };
-      if (weight.trim()) body.morningWeight = weight;
+      const body: Record<string, string> = {
+        metricDate: date,
+        calories,
+        proteinG: protein,
+        carbsG: carbs,
+        fatG: fat,
+        morningWeight: weight,
+      };
       const res = await fetch("/api/nutrition/day", {
         method: "PUT",
         headers: { "Content-Type": "application/json" },
@@ -61,6 +70,35 @@ export function DayLogForm({
           className={fieldClass}
         />
       </label>
+      <div className="grid gap-3 sm:grid-cols-3">
+        <label className="block space-y-1.5 text-sm">
+          <span className="text-[var(--ink-muted)]">Protein (g), optional</span>
+          <input
+            inputMode="decimal"
+            value={protein}
+            onChange={(e) => setProtein(e.target.value)}
+            className={fieldClass}
+          />
+        </label>
+        <label className="block space-y-1.5 text-sm">
+          <span className="text-[var(--ink-muted)]">Carbs (g), optional</span>
+          <input
+            inputMode="decimal"
+            value={carbs}
+            onChange={(e) => setCarbs(e.target.value)}
+            className={fieldClass}
+          />
+        </label>
+        <label className="block space-y-1.5 text-sm">
+          <span className="text-[var(--ink-muted)]">Fat (g), optional</span>
+          <input
+            inputMode="decimal"
+            value={fat}
+            onChange={(e) => setFat(e.target.value)}
+            className={fieldClass}
+          />
+        </label>
+      </div>
       <label className="block space-y-1.5 text-sm">
         <span className="text-[var(--ink-muted)]">Weight ({weightUnit}), only if you weighed in</span>
         <input
