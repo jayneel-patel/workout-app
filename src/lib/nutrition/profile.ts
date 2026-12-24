@@ -174,7 +174,7 @@ export async function nutritionEstimate(
       target: inferredTarget,
       proteinG: inferredProtein,
       fatG: inferredFat,
-      carbG: inferredTarget == null ? null : carbTargetG(inferredTarget, inferredProtein, inferredFat),
+      carbG: target == null ? null : carbTargetG(target, proteinG, fatG),
     },
     phase,
     phaseWeight,

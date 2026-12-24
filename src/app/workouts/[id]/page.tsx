@@ -5,6 +5,7 @@ import { LOCAL_SEED_USER_ID } from "@/lib/db/seed";
 import { formatDay } from "@/lib/format/date";
 import { parseWorkoutParam, workoutPath } from "@/lib/workouts/paths";
 import { EditableWorkoutTitle } from "@/components/EditableWorkoutTitle";
+import { MoveWorkoutButton } from "./MoveWorkoutButton";
 import { OpenInTrainButton } from "./OpenInTrainButton";
 
 function displaySetText(raw: string): string {
@@ -114,7 +115,10 @@ export default async function WorkoutDetailPage({ params }: { params: Promise<{ 
           {w.sessionOrdinal > 1 ? ` · session ${w.sessionOrdinal}` : ""}
           {w.gymName ? ` · ${w.gymName}` : ""}
         </p>
-        <OpenInTrainButton workoutId={w.id} />
+        <div className="flex flex-wrap gap-2">
+          <OpenInTrainButton workoutId={w.id} />
+          <MoveWorkoutButton workoutId={w.id} />
+        </div>
         <Link href={`/session/${w.id}/feedback`} className="inline-block text-sm text-[var(--accent)] hover:underline">
           How it felt
         </Link>
@@ -143,6 +147,15 @@ export default async function WorkoutDetailPage({ params }: { params: Promise<{ 
               </h2>
               {ex.label && ex.label !== ex.exerciseName ? (
                 <p className="text-xs text-[var(--ink-muted)]">As written: {ex.label}</p>
+              ) : null}
+              {ex.cardio.length ? (
+                <ul className="space-y-1.5 text-sm text-[var(--ink)]">
+                  {ex.cardio.map((line) => (
+                    <li key={line} className="tabular-nums">
+                      {line}
+                    </li>
+                  ))}
+                </ul>
               ) : null}
               <ul className="space-y-1.5 text-sm text-[var(--ink)]">
                 {grouped.map(([setNum, segs]) => {

@@ -1,4 +1,5 @@
 import type pg from "pg";
+import { formatCardioBout, formatCardioSummary, type CardioBout } from "../workouts/cardio";
 import { getPool } from "./client";
 import { LOCAL_SEED_USER_ID } from "./seed";
 
@@ -34,7 +35,9 @@ export async function getSeedUserStats(userId = LOCAL_SEED_USER_ID): Promise<App
     last_workout_on: string | null;
   }>(
     `SELECT
-       (SELECT count(*)::text FROM workouts WHERE user_id = $1::uuid) AS workouts,
+       (SELECT count(*)::text FROM workouts
+         WHERE user_id = $1::uuid
+           AND status IN ('historical_unclassified', 'completed_as_prescribed', 'modified', 'supplemental')) AS workouts,
        (SELECT count(*)::text FROM workout_sets ws
           JOIN workout_exercises we ON we.id = ws.workout_exercise_id
           JOIN workouts w ON w.id = we.workout_id
@@ -42,7 +45,9 @@ export async function getSeedUserStats(userId = LOCAL_SEED_USER_ID): Promise<App
        (SELECT count(*)::text FROM exercises WHERE user_id = $1::uuid) AS exercises,
        (SELECT count(*)::text FROM import_batches
          WHERE user_id = $1::uuid AND status = 'committed') AS batches,
-       (SELECT max(performed_on)::text FROM workouts WHERE user_id = $1::uuid) AS last_workout_on`,
+       (SELECT max(performed_on)::text FROM workouts
+         WHERE user_id = $1::uuid
+           AND status IN ('historical_unclassified', 'completed_as_prescribed', 'modified', 'supplemental')) AS last_workout_on`,
     [userId],
   );
   const r = rows[0]!;
@@ -118,6 +123,7 @@ export interface WorkoutListItem {
   exerciseCount: number;
   setCount: number;
   status?: string;
+  cardioSummary?: string | null;
 }
 
 export interface GymRow {
@@ -145,14 +151,15 @@ export interface WorkoutDetail {
   originalDateText: string;
   locationRaw: string[] | null;
   gymName: string | null;
-  exercises: {
-    id: string;
-    order: number;
-    label: string;
-    exerciseName: string;
-    variantName: string | null;
-    supersetGroupId: string | null;
-    sets: {
+    exercises: {
+      id: string;
+      order: number;
+      label: string;
+      exerciseName: string;
+      variantName: string | null;
+      supersetGroupId: string | null;
+      cardio: string[];
+      sets: {
       setNumber: number;
       segmentIndex: number;
       segmentKind: string;
@@ -203,15 +210,18 @@ export async function listRecentWorkouts(
      LIMIT $2`,
     [userId, limit],
   );
-  return rows.map((r) => ({
-    id: r.id,
-    performedOn: r.performed_on,
-    sessionOrdinal: r.session_ordinal,
-    titleRaw: r.title_raw,
-    gymName: r.gym_name,
-    exerciseCount: Number(r.exercise_count),
-    setCount: Number(r.set_count),
-  }));
+  return attachCardioSummaries(
+    getPool(),
+    rows.map((r) => ({
+      id: r.id,
+      performedOn: r.performed_on,
+      sessionOrdinal: r.session_ordinal,
+      titleRaw: r.title_raw,
+      gymName: r.gym_name,
+      exerciseCount: Number(r.exercise_count),
+      setCount: Number(r.set_count),
+    })),
+  );
 }
 
 /** Workouts in `[from, to)` — History loads one calendar month at a time, including drafts. */
@@ -258,15 +268,58 @@ export async function listWorkoutsInRange(
      ORDER BY w.performed_on ASC, w.session_ordinal ASC`,
     [userId, from, toExclusive],
   );
-  return rows.map((r) => ({
-    id: r.id,
-    performedOn: r.performed_on,
-    sessionOrdinal: r.session_ordinal,
-    titleRaw: r.title_raw,
-    gymName: r.gym_name,
-    exerciseCount: Number(r.exercise_count),
-    setCount: Number(r.set_count),
-    status: r.status,
+  return attachCardioSummaries(
+    db,
+    rows.map((r) => ({
+      id: r.id,
+      performedOn: r.performed_on,
+      sessionOrdinal: r.session_ordinal,
+      titleRaw: r.title_raw,
+      gymName: r.gym_name,
+      exerciseCount: Number(r.exercise_count),
+      setCount: Number(r.set_count),
+      status: r.status,
+    })),
+  );
+}
+
+async function attachCardioSummaries(
+  db: Pick<pg.Pool, "query"> | Pick<pg.PoolClient, "query">,
+  workouts: WorkoutListItem[],
+): Promise<WorkoutListItem[]> {
+  if (!workouts.length) return workouts;
+  const { rows } = await db.query<{
+    workout_id: string;
+    activity: string;
+    duration_minutes: string | null;
+    distance_miles: string | null;
+    incline_setting: string | null;
+    speed_setting: string | null;
+    speed_unit: string | null;
+  }>(
+    `SELECT workout_id::text, activity, duration_minutes::text, distance_miles::text,
+            incline_setting::text, speed_setting::text, speed_unit::text
+     FROM cardio_entries
+     WHERE workout_id = ANY($1::uuid[]) AND NOT is_total_summary
+     ORDER BY bout_index`,
+    [workouts.map((workout) => workout.id)],
+  );
+  const byWorkout = new Map<string, CardioBout[]>();
+  for (const row of rows) {
+    const list = byWorkout.get(row.workout_id) ?? [];
+    list.push({
+      activity: row.activity,
+      durationMinutes: row.duration_minutes != null ? Number(row.duration_minutes) : null,
+      distanceMiles: row.distance_miles != null ? Number(row.distance_miles) : null,
+      inclineSetting: row.incline_setting != null ? Number(row.incline_setting) : null,
+      speedSetting: row.speed_setting != null ? Number(row.speed_setting) : null,
+      speedUnit: row.speed_unit,
+    });
+    byWorkout.set(row.workout_id, list);
+  }
+  return workouts.map((workout) => ({
+    ...workout,
+    cardioSummary: formatCardioSummary(byWorkout.get(workout.id) ?? []),
   }));
 }
 
@@ -467,6 +520,7 @@ export async function getWorkoutDetail(
       exerciseName: ex.canonical_name,
       variantName: ex.variant_name,
       supersetGroupId: ex.superset_group_id,
+      cardio: [],
       sets: sets.map((s) => ({
         setNumber: s.set_number,
         segmentIndex: s.segment_index,
@@ -479,6 +533,35 @@ export async function getWorkoutDetail(
         grip: s.grip,
       })),
     });
+  }
+
+  const { rows: cardioRows } = await pool.query<{
+    workout_exercise_id: string | null;
+    activity: string;
+    duration_minutes: string | null;
+    distance_miles: string | null;
+    incline_setting: string | null;
+    speed_setting: string | null;
+    speed_unit: string | null;
+  }>(
+    `SELECT workout_exercise_id::text, activity, duration_minutes::text, distance_miles::text,
+            incline_setting::text, speed_setting::text, speed_unit::text
+     FROM cardio_entries
+     WHERE workout_id = $1::uuid AND NOT is_total_summary
+     ORDER BY bout_index`,
+    [workoutId],
+  );
+  for (const row of cardioRows) {
+    const line = formatCardioBout({
+      activity: row.activity,
+      durationMinutes: row.duration_minutes != null ? Number(row.duration_minutes) : null,
+      distanceMiles: row.distance_miles != null ? Number(row.distance_miles) : null,
+      inclineSetting: row.incline_setting != null ? Number(row.incline_setting) : null,
+      speedSetting: row.speed_setting != null ? Number(row.speed_setting) : null,
+      speedUnit: row.speed_unit,
+    });
+    const exercise = detail.exercises.find((item) => item.id === row.workout_exercise_id) ?? detail.exercises[0];
+    if (exercise) exercise.cardio.push(line);
   }
 
   return detail;

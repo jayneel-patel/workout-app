@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { usePathname } from "next/navigation";
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 
 const PRIMARY = [
   { href: "/session", label: "Train", icon: TrainIcon },
@@ -12,19 +12,16 @@ const PRIMARY = [
 ] as const;
 
 const MORE = [
-  { href: "/rotation", label: "Split" },
-  { href: "/goals", label: "Goals" },
   { href: "/nutrition", label: "Food" },
+  { href: "/goals", label: "Goals" },
+  { href: "/rotation", label: "Split" },
   { href: "/workouts/new", label: "Log workout" },
-  { href: "/exercises", label: "Exercises" },
-  { href: "/import", label: "Import notes" },
-  { href: "/onboarding", label: "Setup profile" },
-  { href: "/catalog", label: "Gyms & setups" },
 ];
 
 export function AppNav() {
   const pathname = usePathname();
   const [moreOpen, setMoreOpen] = useState(false);
+  const moreRef = useRef<HTMLDivElement>(null);
 
   function active(href: string) {
     if (href === "/") return pathname === "/";
@@ -35,9 +32,28 @@ export function AppNav() {
     setMoreOpen(false);
   }, [pathname]);
 
+  useEffect(() => {
+    if (!moreOpen) return;
+    function onPointer(event: MouseEvent) {
+      if (!moreRef.current?.contains(event.target as Node)) setMoreOpen(false);
+    }
+    function onKey(event: KeyboardEvent) {
+      if (event.key === "Escape") setMoreOpen(false);
+    }
+    document.addEventListener("mousedown", onPointer);
+    document.addEventListener("keydown", onKey);
+    return () => {
+      document.removeEventListener("mousedown", onPointer);
+      document.removeEventListener("keydown", onKey);
+    };
+  }, [moreOpen]);
+
   return (
     <>
-      <header className="sticky top-0 z-40 border-b border-[var(--line)]/70 bg-[color-mix(in_srgb,var(--bg-elevated)_82%,transparent)] pt-[env(safe-area-inset-top)] backdrop-blur-xl">
+      <header
+        ref={moreRef}
+        className="sticky top-0 z-40 border-b border-[var(--line)]/70 bg-[color-mix(in_srgb,var(--bg-elevated)_82%,transparent)] pt-[env(safe-area-inset-top)] backdrop-blur-xl"
+      >
         <div className="mx-auto flex max-w-3xl items-center justify-between gap-3 px-4 py-3 sm:px-6 lg:max-w-5xl xl:max-w-6xl">
           <Link
             href="/"
@@ -62,22 +78,34 @@ export function AppNav() {
                 {item.label}
               </Link>
             ))}
-            <details className="relative">
-              <summary className="cursor-pointer list-none rounded-lg px-3 py-2 text-sm text-[var(--ink-muted)] hover:text-[var(--ink)] [&::-webkit-details-marker]:hidden">
+            <div className="relative">
+              <button
+                type="button"
+                aria-expanded={moreOpen}
+                aria-controls="desktop-more-menu"
+                onClick={() => setMoreOpen((open) => !open)}
+                className="cursor-pointer rounded-lg px-3 py-2 text-sm text-[var(--ink-muted)] hover:text-[var(--ink)]"
+              >
                 More
-              </summary>
-              <div className="absolute right-0 z-50 mt-1.5 min-w-[12rem] overflow-hidden rounded-[0.75rem] border border-[var(--line)] bg-[var(--bg-elevated)] py-1 shadow-[var(--shadow)]">
-                {MORE.map((item) => (
-                  <Link
-                    key={item.href}
-                    href={item.href}
-                    className="block px-3 py-2.5 text-sm text-[var(--ink)] hover:bg-[var(--accent-soft)]"
-                  >
-                    {item.label}
-                  </Link>
-                ))}
-              </div>
-            </details>
+              </button>
+              {moreOpen ? (
+                <div
+                  id="desktop-more-menu"
+                  className="absolute right-0 z-50 mt-1.5 min-w-[12rem] overflow-hidden rounded-[0.75rem] border border-[var(--line)] bg-[var(--bg-elevated)] py-1 shadow-[var(--shadow)]"
+                >
+                  {MORE.map((item) => (
+                    <Link
+                      key={item.href}
+                      href={item.href}
+                      onClick={() => setMoreOpen(false)}
+                      className="block px-3 py-2.5 text-sm text-[var(--ink)] hover:bg-[var(--accent-soft)]"
+                    >
+                      {item.label}
+                    </Link>
+                  ))}
+                </div>
+              ) : null}
+            </div>
           </nav>
 
           <button
@@ -96,9 +124,6 @@ export function AppNav() {
             id="mobile-more-menu"
             className="border-t border-[var(--line)]/70 bg-[var(--bg-elevated)]/95 px-4 py-3 md:hidden"
           >
-            <p className="mb-2 px-3 text-[11px] font-medium uppercase tracking-[0.14em] text-[var(--ink-muted)]">
-              Extra
-            </p>
             <ul className="space-y-1">
               {MORE.map((item) => (
                 <li key={item.href}>
@@ -133,6 +158,7 @@ export function AppNav() {
                 <Link
                   href={item.href}
                   aria-current={isActive ? "page" : undefined}
+                  onClick={() => setMoreOpen(false)}
                   className={`flex min-h-[52px] flex-col items-center justify-center gap-0.5 rounded-xl px-1 text-[11px] font-medium ${
                     isActive
                       ? "bg-[var(--accent-soft)] text-[var(--accent)]"

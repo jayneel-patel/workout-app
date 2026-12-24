@@ -372,7 +372,6 @@ export async function startSessionFromTemplate(
       workoutId = draftRows[0].id;
       sessionOrdinal = draftRows[0].session_ordinal;
       const exCount = Number(draftRows[0].exercise_count);
-      const setCount = Number(draftRows[0].set_count);
 
       await client.query(
         `UPDATE workouts
@@ -386,7 +385,7 @@ export async function startSessionFromTemplate(
         [workoutId, resolvedTitle, status, template.id],
       );
 
-      if (exCount === 0 || setCount === 0) {
+      if (exCount === 0) {
         await clearUnsetPlanExercises(client, workoutId);
         const startOrder = await nextExerciseOrder(client, workoutId);
         const toInsert =
@@ -394,6 +393,24 @@ export async function startSessionFromTemplate(
             ? planBlocks
             : planBlocks.map((b, i) => ({ ...b, position: startOrder + i }));
         await insertPlanExercises(client, userId, workoutId, toInsert);
+      } else {
+        const { rows: existing } = await client.query<{ exercise_id: string; variant_id: string | null }>(
+          `SELECT exercise_id::text, variant_id::text
+           FROM workout_exercises
+           WHERE workout_id = $1::uuid AND skipped_at IS NULL`,
+          [workoutId],
+        );
+        const present = new Set(existing.map((row) => `${row.exercise_id}:${row.variant_id ?? ""}`));
+        const missing = planBlocks.filter((block) => !present.has(`${block.exerciseId}:${block.variantId ?? ""}`));
+        if (missing.length) {
+          const startOrder = await nextExerciseOrder(client, workoutId);
+          await insertPlanExercises(
+            client,
+            userId,
+            workoutId,
+            missing.map((block, index) => ({ ...block, position: startOrder + index })),
+          );
+        }
       }
     } else if (publishedRows[0]) {
       // Import / published day already exists — don't spawn a twin draft.

@@ -4,16 +4,22 @@ import { tryDb } from "@/lib/db/queries";
 import { listPickerExercises } from "@/lib/catalog/pickerCatalog";
 import { listGoals } from "@/lib/goals/goals";
 import { formatDay } from "@/lib/format/date";
+import { nutritionEstimate } from "@/lib/nutrition/profile";
+import { todayIso } from "@/lib/workouts/paths";
 import { GoalForm, GoalStatusButton } from "./GoalForm";
 
 export const dynamic = "force-dynamic";
 
 export default async function GoalsPage() {
   const result = await tryDb(() =>
-    withClient(async (client) => ({
-      goals: await listGoals(client, LOCAL_SEED_USER_ID),
-      exercises: await listPickerExercises(client, LOCAL_SEED_USER_ID),
-    })),
+    withClient(async (client) => {
+      const today = todayIso();
+      const food = await nutritionEstimate(client, LOCAL_SEED_USER_ID, today);
+      return {
+        goals: await listGoals(client, LOCAL_SEED_USER_ID, { today, foodPhase: food.phase }),
+        exercises: await listPickerExercises(client, LOCAL_SEED_USER_ID),
+      };
+    }),
   );
 
   return (
@@ -21,7 +27,7 @@ export default async function GoalsPage() {
       <div className="space-y-2">
         <h1 className="page-title text-3xl lg:text-4xl">Goals</h1>
         <p className="page-lede text-sm lg:text-base">
-          Pick a lift, a weight, and the reps you want with it. Progress comes from sets you actually logged.
+          Pick a lift, its setup, a weight, and the reps you want. A date is optional. If you leave it blank, the app estimates a day to aim for from recent sets and your food goal.
         </p>
       </div>
 
@@ -44,7 +50,11 @@ export default async function GoalsPage() {
                       </p>
                       <p className="text-sm text-[var(--ink-muted)]">
                         {goal.targetValue} lb × {goal.targetReps ?? 1}
-                        {goal.targetDate ? ` · by ${formatDay(goal.targetDate)}` : ""}
+                        {goal.targetDate
+                          ? ` · by ${formatDay(goal.targetDate)}`
+                          : goal.estimatedDate
+                            ? ` · aim for ${formatDay(goal.estimatedDate)}`
+                            : ""}
                       </p>
                     </div>
                     <p className="text-sm text-[var(--accent)]">{goal.status === "achieved" ? "Hit" : goal.status}</p>
@@ -53,6 +63,9 @@ export default async function GoalsPage() {
                     Now {goal.currentValue != null ? `${goal.currentValue} lb` : "no matching set yet"}
                     {goal.startValue != null ? ` · started at ${goal.startValue} lb` : ""}
                   </p>
+                  {!goal.targetDate && goal.estimateNote ? (
+                    <p className="text-sm text-[var(--ink-muted)]">{goal.estimateNote}</p>
+                  ) : null}
                   {goal.status === "active" ? (
                     <div className="flex flex-wrap gap-2">
                       <GoalStatusButton goalId={goal.id} status="paused" />

@@ -1,10 +1,10 @@
 # Progress handoff
 
-**Updated:** 2026-12-22  
+**Updated:** 2026-12-23  
 **Phase:** 4–6 built locally · accounts still later  
 **Local DB:** Docker Postgres `localhost:5433` · seed user `00000000-0000-4000-8000-000000000001`
 
-**Local migrate:** `014` through `016_phase6_nutrition.sql` applied on Docker only. Production still needs `npm run db:migrate` against the Supabase URL before this build is deployed.
+**Local migrate:** `014` through `017_analytics_published_sessions.sql` applied on Docker only. Production still needs `npm run db:migrate` against the Supabase URL before this build is deployed. Charts now include published sessions logged in the app and later imports that were never signed off.
 
 **Dev server:** may be running on `:3000`.
 
@@ -12,7 +12,7 @@
 
 ## Next (priority order)
 
-1. Use the split board, feedback, goals, and food log and note anything that feels off
+1. Deploy and migrate so Progress charts pick up sessions after the original import sign-off
 2. Accounts, profiles, and login so other people can keep their own data
 
 ---

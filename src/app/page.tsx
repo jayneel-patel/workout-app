@@ -1,85 +1,222 @@
 import Link from "next/link";
-import { getSeedUserStats, tryDb } from "@/lib/db/queries";
+import { withClient } from "@/lib/db/client";
+import { listWorkoutsInRange, tryDb } from "@/lib/db/queries";
+import { LOCAL_SEED_USER_ID } from "@/lib/db/seed";
 import { formatDay } from "@/lib/format/date";
+import { listGoals } from "@/lib/goals/goals";
+import { listDailyMetrics } from "@/lib/nutrition/metrics";
+import { nutritionEstimate } from "@/lib/nutrition/profile";
+import { listTemplates } from "@/lib/templates/templates";
+import {
+  monthStartIso,
+  nextMonthStartIso,
+  parseYearMonth,
+} from "@/lib/workouts/calendar";
+import { todayIso } from "@/lib/workouts/paths";
+import { HistoryCalendar, type DayFood } from "./workouts/HistoryCalendar";
 
 export const dynamic = "force-dynamic";
 
-export default async function HomePage() {
-  const result = await tryDb(() => getSeedUserStats());
+export default async function HomePage({
+  searchParams,
+}: {
+  searchParams: Promise<{ month?: string }>;
+}) {
+  const sp = await searchParams;
+  const today = todayIso();
+  const yearMonth = parseYearMonth(sp.month, today);
+
+  const result = await tryDb(() =>
+    withClient(async (client) => {
+      const workouts = await listWorkoutsInRange(
+        LOCAL_SEED_USER_ID,
+        monthStartIso(yearMonth),
+        nextMonthStartIso(yearMonth),
+        client,
+      );
+      const templates = await listTemplates(client, LOCAL_SEED_USER_ID);
+      const metrics = await listDailyMetrics(
+        client,
+        LOCAL_SEED_USER_ID,
+        monthStartIso(yearMonth),
+        addDaysBefore(nextMonthStartIso(yearMonth)),
+      );
+      const estimate = await nutritionEstimate(client, LOCAL_SEED_USER_ID, today);
+      const goals = await listGoals(client, LOCAL_SEED_USER_ID, { today, foodPhase: estimate.phase });
+      const { rows: lastRows } = await client.query<{ performed_on: string | null }>(
+        `SELECT max(performed_on)::text AS performed_on
+         FROM workouts
+         WHERE user_id = $1::uuid
+           AND status IN ('historical_unclassified', 'completed_as_prescribed', 'modified', 'supplemental')`,
+        [LOCAL_SEED_USER_ID],
+      );
+      return {
+        workouts,
+        templates: templates.map((template) => ({
+          id: template.id,
+          name: template.name,
+          exerciseCount: template.exerciseCount,
+        })),
+        metrics,
+        estimate,
+        goals: goals.filter((goal) => goal.status === "active").slice(0, 3),
+        lastWorkoutOn: lastRows[0]?.performed_on ?? null,
+      };
+    }),
+  );
+
+  const foodByDay: Record<string, DayFood> = {};
+  if (result.ok) {
+    for (const day of result.data.metrics) {
+      foodByDay[day.metricDate] = {
+        calories: day.calories,
+        weight: day.morningWeight,
+        target: result.data.estimate.target,
+      };
+    }
+    if (result.data.estimate.target != null) {
+      for (const iso of monthDays(yearMonth)) {
+        foodByDay[iso] ??= {
+          calories: null,
+          weight: null,
+          target: result.data.estimate.target,
+        };
+      }
+    }
+  }
 
   return (
-    <div className="space-y-10 lg:space-y-14">
-      <section className="relative rounded-[1.25rem] border border-[var(--line)]/80 bg-[color-mix(in_srgb,var(--bg-elevated)_88%,transparent)] px-5 py-8 shadow-[var(--shadow)] backdrop-blur-md sm:px-8 sm:py-10 lg:px-10 lg:py-12">
-        <div aria-hidden className="pointer-events-none absolute inset-0 overflow-hidden rounded-[1.25rem]">
-          <div className="absolute -right-16 -top-20 h-56 w-56 rounded-full bg-[radial-gradient(circle,rgba(10,111,106,0.22),transparent_68%)]" />
-          <div className="absolute -bottom-24 left-1/3 h-48 w-72 rounded-full bg-[radial-gradient(circle,rgba(52,84,110,0.12),transparent_70%)]" />
+    <div className="space-y-8">
+      <div className="flex flex-wrap items-end justify-between gap-3">
+        <div className="space-y-2">
+          <h1 className="page-title text-3xl lg:text-4xl">Today</h1>
+          <p className="page-lede text-sm lg:text-base">
+            Workouts, food, and goals for the day you pick.
+          </p>
         </div>
-
-        <div className="relative grid gap-8 lg:grid-cols-[minmax(0,1.35fr)_minmax(0,0.9fr)] lg:items-end lg:gap-12">
-          <div className="space-y-5">
-            <p className="page-title text-5xl sm:text-6xl lg:text-7xl">Workout</p>
-            <p className="page-lede text-base lg:text-lg">
-              Your log, plans, and progress in one place — start a session when you’re ready.
-            </p>
-            <div className="flex flex-col gap-2.5 pt-1 sm:flex-row sm:flex-wrap">
-              <Link href="/session" className="btn-primary">
-                Train today
-              </Link>
-              <Link href="/analytics" className="btn-secondary">
-                See progress
-              </Link>
-              <Link href="/workouts" className="btn-secondary">
-                History
-              </Link>
-            </div>
-          </div>
-
-          {!result.ok ? (
-            <div className="text-sm text-[var(--ink-muted)]">
-              <p className="font-medium text-[var(--ink)]">Can&apos;t reach your data right now</p>
-              <p className="mt-1">Check that the database is running, then refresh.</p>
-            </div>
-          ) : (
-            <dl className="grid grid-cols-2 gap-x-6 gap-y-5 border-t border-[var(--line)]/80 pt-5 sm:grid-cols-3 lg:grid-cols-2 lg:border-t-0 lg:border-l lg:pl-8 lg:pt-0">
-              <Stat label="Workouts" value={result.data.workouts.toLocaleString()} />
-              <Stat label="Exercises" value={result.data.exercises.toLocaleString()} />
-              <Stat label="Last session" value={formatDay(result.data.lastWorkoutOn)} />
-            </dl>
-          )}
-        </div>
-      </section>
-
-      <section className="flex flex-col gap-3 sm:flex-row sm:flex-wrap sm:items-center sm:gap-x-8">
-        <Link href="/templates" className="text-sm font-medium text-[var(--ink)] hover:text-[var(--accent)]">
-          Plans
+        <Link href="/session" className="btn-primary">
+          Train today
         </Link>
-        <Link href="/rotation" className="text-sm text-[var(--ink-muted)] hover:text-[var(--accent)]">
-          Split
+      </div>
+
+      {!result.ok ? (
+        <p className="text-sm text-[var(--ink-muted)]">{result.error}</p>
+      ) : (
+        <>
+          <dl className="grid grid-cols-2 gap-4 sm:grid-cols-4">
+            <DashStat
+              label="Calorie target"
+              value={result.data.estimate.target != null ? `${result.data.estimate.target}` : "Set up Food"}
+            />
+            <DashStat
+              label="Eaten today"
+              value={
+                result.data.metrics.find((day) => day.metricDate === today)?.calories != null
+                  ? `${result.data.metrics.find((day) => day.metricDate === today)!.calories}`
+                  : "—"
+              }
+            />
+            <DashStat
+              label="Last session"
+              value={result.data.lastWorkoutOn ? formatDay(result.data.lastWorkoutOn) : "—"}
+            />
+            <DashStat label="Active goals" value={`${result.data.goals.length}`} />
+          </dl>
+
+          <HistoryCalendar
+            key={yearMonth}
+            yearMonth={yearMonth}
+            today={today}
+            workouts={result.data.workouts}
+            templates={result.data.templates}
+            monthBasePath="/"
+            foodByDay={foodByDay}
+            weightUnit={result.data.estimate.weightUnit}
+          />
+
+          {result.data.goals.length ? (
+            <section className="space-y-2">
+              <div className="flex items-baseline justify-between gap-3">
+                <h2 className="font-[family-name:var(--font-sora)] text-lg font-semibold text-[var(--ink)]">Goals</h2>
+                <Link href="/goals" className="text-sm text-[var(--accent)] hover:underline">
+                  All goals
+                </Link>
+              </div>
+              <ul className="surface divide-y divide-[var(--line)] overflow-hidden">
+                {result.data.goals.map((goal) => (
+                  <li key={goal.id} className="px-4 py-3 text-sm">
+                    <p className="font-medium text-[var(--ink)]">
+                      {goal.exerciseName}
+                      {goal.variantName ? ` · ${goal.variantName}` : ""}
+                    </p>
+                    <p className="text-[var(--ink-muted)]">
+                      {goal.currentValue != null ? `${goal.currentValue}` : "—"} → {goal.targetValue} lb
+                      {goal.targetDate
+                        ? ` · by ${formatDay(goal.targetDate)}`
+                        : goal.estimatedDate
+                          ? ` · aim for ${formatDay(goal.estimatedDate)}`
+                          : ""}
+                    </p>
+                  </li>
+                ))}
+              </ul>
+            </section>
+          ) : null}
+        </>
+      )}
+
+      <section className="flex flex-col gap-3 sm:flex-row sm:flex-wrap sm:items-center sm:gap-x-6">
+        <Link href="/nutrition" className="text-sm font-medium text-[var(--ink)] hover:text-[var(--accent)]">
+          Food
         </Link>
         <Link href="/goals" className="text-sm text-[var(--ink-muted)] hover:text-[var(--accent)]">
           Goals
         </Link>
-        <Link href="/nutrition" className="text-sm text-[var(--ink-muted)] hover:text-[var(--accent)]">
-          Food
+        <Link href="/rotation" className="text-sm text-[var(--ink-muted)] hover:text-[var(--accent)]">
+          Split
+        </Link>
+        <Link href="/exercises" className="text-sm text-[var(--ink-muted)] hover:text-[var(--accent)]">
+          Exercises
         </Link>
         <Link href="/import" className="text-sm text-[var(--ink-muted)] hover:text-[var(--accent)]">
           Import notes
         </Link>
         <Link href="/onboarding" className="text-sm text-[var(--ink-muted)] hover:text-[var(--accent)]">
-          Profile & starting weights
+          Profile
+        </Link>
+        <Link href="/catalog" className="text-sm text-[var(--ink-muted)] hover:text-[var(--accent)]">
+          Gyms and setups
         </Link>
       </section>
     </div>
   );
 }
 
-function Stat({ label, value }: { label: string; value: string }) {
+function DashStat({ label, value }: { label: string; value: string }) {
   return (
-    <div>
+    <div className="surface px-4 py-3">
       <dt className="text-[11px] font-medium uppercase tracking-[0.14em] text-[var(--ink-muted)]">{label}</dt>
-      <dd className="mt-1 font-[family-name:var(--font-sora)] text-2xl font-semibold tracking-tight tabular-nums text-[var(--ink)] lg:text-[1.75rem]">
-        {value}
-      </dd>
+      <dd className="mt-1 font-[family-name:var(--font-sora)] text-xl font-semibold tabular-nums text-[var(--ink)]">{value}</dd>
     </div>
   );
+}
+
+function addDaysBefore(iso: string): string {
+  const date = new Date(`${iso}T12:00:00Z`);
+  date.setUTCDate(date.getUTCDate() - 1);
+  return date.toISOString().slice(0, 10);
+}
+
+function monthDays(yearMonth: string): string[] {
+  const start = monthStartIso(yearMonth);
+  const end = addDaysBefore(nextMonthStartIso(yearMonth));
+  const days: string[] = [];
+  let cursor = start;
+  while (cursor <= end) {
+    days.push(cursor);
+    const date = new Date(`${cursor}T12:00:00Z`);
+    date.setUTCDate(date.getUTCDate() + 1);
+    cursor = date.toISOString().slice(0, 10);
+  }
+  return days;
 }

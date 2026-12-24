@@ -1,4 +1,5 @@
 import type pg from "pg";
+import { estimateLiftGoalDate } from "./estimate";
 
 export type GoalType = "lift_weight" | "lift_reps";
 export type GoalStatus = "active" | "achieved" | "paused" | "abandoned";
@@ -16,6 +17,8 @@ export interface GoalRow {
   startValue: number | null;
   currentValue: number | null;
   targetDate: string | null;
+  estimatedDate: string | null;
+  estimateNote: string | null;
   status: GoalStatus;
 }
 
@@ -65,7 +68,38 @@ async function observedBest(
   return rows[0]?.best != null ? Number(rows[0].best) : null;
 }
 
-export async function listGoals(client: pg.PoolClient, userId: string): Promise<GoalRow[]> {
+async function liftHistory(
+  client: pg.PoolClient,
+  userId: string,
+  exerciseId: string,
+  variantId: string | null,
+  targetReps: number | null,
+): Promise<{ date: string; value: number }[]> {
+  const { rows } = await client.query<{ performed_on: string; best: string }>(
+    `SELECT w.performed_on::text, max(ws.weight_logged)::text AS best
+     FROM workout_sets ws
+     JOIN workout_exercises we ON we.id = ws.workout_exercise_id
+     JOIN workouts w ON w.id = we.workout_id
+     WHERE w.user_id = $1::uuid
+       AND we.exercise_id = $2::uuid
+       AND ($3::uuid IS NULL OR we.variant_id = $3::uuid)
+       AND w.status NOT IN ('planned', 'skipped', 'in_progress')
+       AND we.skipped_at IS NULL
+       AND ws.segment_index = 1
+       AND ws.weight_logged IS NOT NULL
+       AND ($4::int IS NULL OR ws.reps >= $4::int)
+     GROUP BY w.performed_on
+     ORDER BY w.performed_on ASC`,
+    [userId, exerciseId, variantId, targetReps],
+  );
+  return rows.map((row) => ({ date: row.performed_on, value: Number(row.best) }));
+}
+
+export async function listGoals(
+  client: pg.PoolClient,
+  userId: string,
+  opts?: { today?: string; foodPhase?: "cut" | "maintain" | "gain" | null },
+): Promise<GoalRow[]> {
   const { rows } = await client.query<{
     id: string;
     goal_type: GoalType;
@@ -105,6 +139,31 @@ export async function listGoals(client: pg.PoolClient, userId: string): Promise<
     const target =
       row.goal_type === "lift_weight" ? Number(row.target_value) : Number(row.target_reps ?? row.target_value);
     const status = row.status === "active" && current != null && current >= target ? "achieved" : row.status;
+    let estimatedDate: string | null = row.target_date;
+    let estimateNote: string | null = row.target_date ? "Date you set." : null;
+    if (!row.target_date && row.goal_type === "lift_weight" && opts?.today) {
+      const history = await liftHistory(
+        client,
+        userId,
+        row.exercise_id,
+        row.variant_id,
+        row.target_reps,
+      );
+      const { rows: incrementRows } = await client.query<{ default_increment: string | null }>(
+        `SELECT default_increment::text FROM exercises WHERE id = $1::uuid`,
+        [row.exercise_id],
+      );
+      const estimate = estimateLiftGoalDate({
+        today: opts.today,
+        current,
+        target: Number(row.target_value),
+        points: history,
+        foodPhase: opts.foodPhase ?? null,
+        increment: incrementRows[0]?.default_increment != null ? Number(incrementRows[0].default_increment) : null,
+      });
+      estimatedDate = estimate.date;
+      estimateNote = estimate.note;
+    }
     goals.push({
       id: row.id,
       goalType: row.goal_type,
@@ -118,6 +177,8 @@ export async function listGoals(client: pg.PoolClient, userId: string): Promise<
       startValue: row.start_value != null ? Number(row.start_value) : null,
       currentValue: current,
       targetDate: row.target_date,
+      estimatedDate,
+      estimateNote,
       status,
     });
   }
@@ -143,6 +204,14 @@ export async function createGoal(
     [input.exerciseId, userId],
   );
   if (!owned[0]) throw new Error("Exercise not found");
+  if (input.variantId) {
+    const { rows: variant } = await client.query<{ id: string }>(
+      `SELECT id::text FROM exercise_variants
+       WHERE id = $1::uuid AND exercise_id = $2::uuid AND user_id = $3::uuid`,
+      [input.variantId, input.exerciseId, userId],
+    );
+    if (!variant[0]) throw new Error("That setup does not belong to this movement");
+  }
 
   const targetReps = goalType === "lift_weight" ? (input.targetReps ?? 1) : Math.round(input.targetValue);
   const start = await observedBest(

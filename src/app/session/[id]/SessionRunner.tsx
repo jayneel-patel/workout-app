@@ -207,7 +207,7 @@ export function SessionRunner({
   const [movedNotice, setMovedNotice] = useState<{ name: string; nextDate: string; sessionPath: string } | null>(
     null,
   );
-  const canMoveToNextDay = !editingFromStatus;
+  const canMoveToNextDay = status === "planned" || status === "in_progress" || Boolean(editingFromStatus);
   const [addExerciseId, setAddExerciseId] = useState(catalog[0]?.id ?? "");
 
   // Inline dropset composer: drops attach to one parent set, never a running drop count.

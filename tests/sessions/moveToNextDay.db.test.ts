@@ -186,4 +186,31 @@ describe.skipIf(!dbUrl)("move to next day", () => {
       await client.query("ROLLBACK");
     }
   });
+
+  it("keeps a moved movement when the next day pulls in a plan", async () => {
+    if (!client || !dbReady) return;
+    await client.query("BEGIN");
+    try {
+      const today = await startSessionFromTemplate(asPool(), userId, {
+        templateId,
+        performedOn: "2031-06-01",
+        status: "planned",
+      });
+      const bench = today.exercises.find((ex) => ex.exerciseId === exerciseA)!;
+      const moved = await moveSessionExerciseToNextDay(asPool(), userId, today.workoutId, bench.workoutExerciseId);
+      expect(moved.ok).toBe(true);
+      if (!moved.ok) return;
+
+      const pulled = await startSessionFromTemplate(asPool(), userId, {
+        templateId,
+        performedOn: "2031-06-02",
+        status: "planned",
+      });
+      expect(pulled.workoutId).toBe(moved.nextWorkoutId);
+      const names = pulled.exercises.map((ex) => ex.exerciseName).sort();
+      expect(names).toEqual(["Test Bench", "Test Fly"]);
+    } finally {
+      await client.query("ROLLBACK");
+    }
+  });
 });

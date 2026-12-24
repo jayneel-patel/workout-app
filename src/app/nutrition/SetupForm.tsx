@@ -1,7 +1,7 @@
 "use client";
 
 import { useRouter } from "next/navigation";
-import { useState, useTransition } from "react";
+import { useEffect, useState, useTransition } from "react";
 import {
   FOOD_GOALS,
   GOAL_INTENSITIES,
@@ -217,6 +217,13 @@ export function AdjustPlanForm({
   const [protein, setProtein] = useState(text(profile.overrides.proteinG ?? proteinG));
   const [fat, setFat] = useState(text(profile.overrides.fatG ?? fatG));
   const [carb, setCarb] = useState(text(profile.overrides.carbG ?? carbG));
+
+  useEffect(() => {
+    setCalorieTarget(text(profile.overrides.calorieTarget ?? target));
+    setProtein(text(profile.overrides.proteinG ?? proteinG));
+    setFat(text(profile.overrides.fatG ?? fatG));
+    setCarb(text(profile.overrides.carbG ?? carbG));
+  }, [profile, target, proteinG, fatG, carbG]);
 
   function kept(value: string, automaticValue: number | null): string {
     if (!value.trim()) return "";

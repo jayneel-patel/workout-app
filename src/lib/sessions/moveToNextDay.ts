@@ -1,5 +1,5 @@
 import type pg from "pg";
-import { addDaysIso } from "../workouts/paths";
+import { addDaysIso, workoutPath } from "../workouts/paths";
 import { invalidateUserHistoryCache } from "./historyCache";
 import { addWorkoutExercise, skipWorkoutExercise } from "./sessionExercises";
 
@@ -149,9 +149,6 @@ export async function moveSessionExerciseToNextDay(
   const row = rows[0];
   if (!row) return { ok: false, error: "Exercise not found in this session" };
   if (row.skipped_at) return { ok: false, error: "Already removed" };
-  if (row.editing_from_status) {
-    return { ok: false, error: "Finish or cancel this history edit before moving a movement to the next day." };
-  }
 
   const { rows: setRows } = await client.query<{ n: string }>(
     `SELECT count(*)::text AS n FROM workout_sets WHERE workout_exercise_id = $1::uuid`,
@@ -178,5 +175,83 @@ export async function moveSessionExerciseToNextDay(
     "moved_next_day",
   );
   if (!skipped.ok) return skipped;
+  await discardEmptyPlannedWorkout(client, userId, workoutId);
   return placed;
+}
+
+/** A planned day with every movement removed should not stay in history or count as the latest session. */
+export async function discardEmptyPlannedWorkout(
+  client: pg.PoolClient,
+  userId: string,
+  workoutId: string,
+): Promise<void> {
+  await client.query(
+    `UPDATE workouts
+     SET status = 'skipped', updated_at = now()
+     WHERE id = $1::uuid
+       AND user_id = $2::uuid
+       AND status = 'planned'
+       AND NOT EXISTS (
+         SELECT 1 FROM workout_exercises we
+         WHERE we.workout_id = workouts.id AND we.skipped_at IS NULL
+       )
+       AND NOT EXISTS (
+         SELECT 1 FROM workout_sets ws
+         JOIN workout_exercises we ON we.id = ws.workout_exercise_id
+         WHERE we.workout_id = workouts.id
+       )`,
+    [workoutId, userId],
+  );
+  invalidateUserHistoryCache(userId);
+}
+
+/** Move a whole workout to the next day when that day is still free. */
+export async function moveWorkoutToNextDay(
+  client: pg.PoolClient,
+  userId: string,
+  workoutId: string,
+): Promise<{ ok: true; nextDate: string; path: string } | { ok: false; error: string }> {
+  const { rows } = await client.query<{
+    performed_on: string;
+    status: string;
+    session_ordinal: number;
+  }>(
+    `SELECT performed_on::text, status::text, session_ordinal
+     FROM workouts
+     WHERE id = $1::uuid AND user_id = $2::uuid
+       AND status <> 'skipped'`,
+    [workoutId, userId],
+  );
+  const row = rows[0];
+  if (!row) return { ok: false, error: "Workout not found" };
+
+  const nextDate = addDaysIso(row.performed_on, 1);
+  const { rows: taken } = await client.query<{ id: string }>(
+    `SELECT id::text FROM workouts
+     WHERE user_id = $1::uuid
+       AND performed_on = $2::date
+       AND status <> 'skipped'
+     LIMIT 1`,
+    [userId, nextDate],
+  );
+  if (taken[0]) {
+    return { ok: false, error: "The next day already has a workout or a plan. Open that day if you want to change it." };
+  }
+
+  const { rows: ordinalRows } = await client.query<{ next: string }>(
+    `SELECT coalesce(max(session_ordinal), 0) + 1 AS next
+     FROM workouts WHERE user_id = $1::uuid AND performed_on = $2::date`,
+    [userId, nextDate],
+  );
+  await client.query(
+    `UPDATE workouts
+     SET performed_on = $2::date,
+         session_ordinal = $3,
+         original_date_text = $2,
+         updated_at = now()
+     WHERE id = $1::uuid`,
+    [workoutId, nextDate, Number(ordinalRows[0]!.next)],
+  );
+  invalidateUserHistoryCache(userId);
+  return { ok: true, nextDate, path: workoutPath(nextDate, Number(ordinalRows[0]!.next)) };
 }

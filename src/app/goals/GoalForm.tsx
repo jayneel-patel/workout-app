@@ -1,7 +1,7 @@
 "use client";
 
 import { useRouter } from "next/navigation";
-import { useState, useTransition } from "react";
+import { useEffect, useState, useTransition } from "react";
 import { MovementPicker } from "@/components/MovementPicker";
 
 export function GoalForm({ exercises: initialExercises }: { exercises: { id: string; name: string; searchText?: string }[] }) {
@@ -9,10 +9,35 @@ export function GoalForm({ exercises: initialExercises }: { exercises: { id: str
   const [pending, startTransition] = useTransition();
   const [exercises, setExercises] = useState(initialExercises);
   const [exerciseId, setExerciseId] = useState(exercises[0]?.id ?? "");
+  const [variantId, setVariantId] = useState("");
+  const [variants, setVariants] = useState<{ id: string; name: string }[]>([]);
   const [targetValue, setTargetValue] = useState("");
   const [targetReps, setTargetReps] = useState("5");
   const [targetDate, setTargetDate] = useState("");
   const [error, setError] = useState<string | null>(null);
+
+  useEffect(() => {
+    if (!exerciseId) {
+      setVariants([]);
+      setVariantId("");
+      return;
+    }
+    let cancelled = false;
+    void fetch(`/api/exercises/${exerciseId}/variants`)
+      .then((res) => res.json() as Promise<{ variants?: { id: string; name: string }[] }>)
+      .then((data) => {
+        if (cancelled) return;
+        const next = data.variants ?? [];
+        setVariants(next);
+        setVariantId((current) => (next.some((variant) => variant.id === current) ? current : next[0]?.id ?? ""));
+      })
+      .catch(() => {
+        if (!cancelled) setVariants([]);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [exerciseId]);
 
   function save() {
     setError(null);
@@ -22,6 +47,7 @@ export function GoalForm({ exercises: initialExercises }: { exercises: { id: str
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
           exerciseId,
+          variantId: variantId || null,
           targetValue: Number(targetValue),
           targetReps: Number(targetReps) || 1,
           targetDate: targetDate || null,
@@ -49,6 +75,24 @@ export function GoalForm({ exercises: initialExercises }: { exercises: { id: str
           setExerciseId(exercise.id);
         }}
       />
+      {variants.length ? (
+        <label className="block space-y-1.5 text-sm">
+          <span className="text-[var(--ink-muted)]">Setup</span>
+          <select
+            value={variantId}
+            onChange={(e) => setVariantId(e.target.value)}
+            className="block min-h-[48px] w-full rounded-[var(--radius)] border border-[var(--line)] bg-[var(--bg-elevated)] px-3"
+          >
+            {variants.map((variant) => (
+              <option key={variant.id} value={variant.id}>
+                {variant.name}
+              </option>
+            ))}
+          </select>
+        </label>
+      ) : (
+        <p className="text-sm text-[var(--ink-muted)]">This movement has no saved setups yet. The goal will follow the lift itself.</p>
+      )}
       <div className="grid gap-3 sm:grid-cols-3">
         <label className="space-y-1.5 text-sm">
           <span className="text-[var(--ink-muted)]">Target weight</span>
@@ -69,7 +113,7 @@ export function GoalForm({ exercises: initialExercises }: { exercises: { id: str
           />
         </label>
         <label className="space-y-1.5 text-sm">
-          <span className="text-[var(--ink-muted)]">By date</span>
+          <span className="text-[var(--ink-muted)]">By date, optional</span>
           <input
             type="date"
             value={targetDate}

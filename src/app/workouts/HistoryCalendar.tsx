@@ -15,6 +15,12 @@ import { workoutPath } from "@/lib/workouts/paths";
 
 type PlanOpt = { id: string; name: string; exerciseCount: number };
 
+export type DayFood = {
+  calories: number | null;
+  weight: number | null;
+  target: number | null;
+};
+
 function isDraft(status?: string) {
   return status === "planned" || status === "in_progress";
 }
@@ -24,11 +30,17 @@ export function HistoryCalendar({
   today,
   workouts,
   templates,
+  monthBasePath = "/workouts",
+  foodByDay,
+  weightUnit = "lb",
 }: {
   yearMonth: string;
   today: string;
   workouts: WorkoutListItem[];
   templates: PlanOpt[];
+  monthBasePath?: string;
+  foodByDay?: Record<string, DayFood>;
+  weightUnit?: "lb" | "kg";
 }) {
   const byDay = useMemo(() => {
     const map = new Map<string, WorkoutListItem[]>();
@@ -71,6 +83,10 @@ export function HistoryCalendar({
   const canPlan = !hasPublished && drafts.length === 0;
   const isPast = selected < today;
   const addHref = `/workouts/new?date=${selected}&month=${yearMonth}`;
+  const monthHref = (month: string) =>
+    monthBasePath === "/workouts" ? `/workouts?month=${month}` : `${monthBasePath}?month=${month}`;
+  const thisMonthHref = monthBasePath === "/workouts" ? "/workouts" : monthBasePath;
+  const selectedFood = foodByDay?.[selected];
 
   function setupHref(templateId: string, status: "planned" | "in_progress") {
     const qs = new URLSearchParams({
@@ -87,7 +103,7 @@ export function HistoryCalendar({
     <div className="space-y-5">
       <div className="flex items-center justify-between gap-3">
         <Link
-          href={`/workouts?month=${prevMonth}`}
+          href={monthHref(prevMonth)}
           className="inline-flex min-h-[44px] min-w-[44px] items-center justify-center rounded-xl border border-[var(--line)] text-lg text-[var(--ink)]"
           aria-label="Previous month"
         >
@@ -98,7 +114,7 @@ export function HistoryCalendar({
             {monthTitle(yearMonth)}
           </h2>
           {yearMonth !== thisMonth ? (
-            <Link href="/workouts" className="text-xs text-[var(--accent)] hover:underline">
+            <Link href={thisMonthHref} className="text-xs text-[var(--accent)] hover:underline">
               Back to this month
             </Link>
           ) : (
@@ -108,7 +124,7 @@ export function HistoryCalendar({
           )}
         </div>
         <Link
-          href={`/workouts?month=${nextMonth}`}
+          href={monthHref(nextMonth)}
           className="inline-flex min-h-[44px] min-w-[44px] items-center justify-center rounded-xl border border-[var(--line)] text-lg text-[var(--ink)]"
           aria-label="Next month"
         >
@@ -139,9 +155,11 @@ export function HistoryCalendar({
             const hasDraftDay = dayDrafts.length > 0;
             const isSelected = selected === cell.iso;
             const isToday = cell.iso === today;
+            const dayFood = foodByDay?.[cell.iso];
             const labelBits = [
               hasPublishedDay ? `${dayPublished.length} workout${dayPublished.length === 1 ? "" : "s"}` : null,
               hasDraftDay ? "planned" : null,
+              dayFood?.calories != null ? `${dayFood.calories} kcal` : dayFood?.target != null ? `about ${dayFood.target} kcal` : null,
             ].filter(Boolean);
             return (
               <button
@@ -186,6 +204,11 @@ export function HistoryCalendar({
                     </span>
                   </>
                 ) : null}
+                {dayFood?.calories != null || dayFood?.target != null ? (
+                  <span className="mt-0.5 hidden truncate text-[10px] leading-tight text-[var(--ink-muted)] sm:block">
+                    {dayFood.calories != null ? `${dayFood.calories}` : `~${dayFood.target}`}
+                  </span>
+                ) : null}
               </button>
             );
           })}
@@ -213,8 +236,11 @@ export function HistoryCalendar({
                     <p className="text-sm text-[var(--ink-muted)]">{w.gymName ?? "Tap to open"}</p>
                   </div>
                   <p className="text-xs tabular-nums text-[var(--ink-muted)]">
-                    {w.exerciseCount} {w.exerciseCount === 1 ? "exercise" : "exercises"} · {w.setCount}{" "}
-                    {w.setCount === 1 ? "set" : "sets"}
+                    {w.cardioSummary && w.setCount === 0
+                      ? w.cardioSummary
+                      : `${w.exerciseCount} ${w.exerciseCount === 1 ? "exercise" : "exercises"} · ${w.setCount} ${
+                          w.setCount === 1 ? "set" : "sets"
+                        }`}
                   </p>
                 </Link>
               </li>
@@ -245,6 +271,30 @@ export function HistoryCalendar({
 
         {published.length === 0 && drafts.length === 0 ? (
           <p className="text-sm text-[var(--ink-muted)]">Nothing logged for this day yet.</p>
+        ) : null}
+
+        {foodByDay ? (
+          <Link
+            href={`/nutrition?date=${selected}`}
+            className="surface flex min-h-[56px] flex-wrap items-baseline justify-between gap-2 px-4 py-3.5 transition hover:border-[color-mix(in_srgb,var(--accent)_35%,var(--line))]"
+          >
+            <div>
+              <p className="font-[family-name:var(--font-sora)] text-base font-medium tracking-tight text-[var(--ink)]">
+                Food
+              </p>
+              <p className="text-sm text-[var(--ink-muted)]">
+                {selectedFood?.target != null
+                  ? `Target ${selectedFood.target} kcal${
+                      selected > today || (selected < today && selectedFood.calories == null) ? " · estimated" : ""
+                    }`
+                  : "Set up Food to see a calorie target"}
+              </p>
+            </div>
+            <p className="text-xs tabular-nums text-[var(--ink-muted)]">
+              {selectedFood?.calories != null ? `${selectedFood.calories} kcal logged` : "No calories logged"}
+              {selectedFood?.weight != null ? ` · ${selectedFood.weight} ${weightUnit}` : ""}
+            </p>
+          </Link>
         ) : null}
 
         <div className="flex flex-col gap-2 sm:flex-row sm:flex-wrap">
